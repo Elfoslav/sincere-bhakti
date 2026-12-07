@@ -1,10 +1,13 @@
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
+import { isPrismaUniqueConstraintOn } from "@/lib/prisma-errors";
 import { deleteMediaFiles, extractKey } from "@/lib/services/upload";
 import { filterOrphanedMediaUrls } from "@/lib/services/media-refs";
 import { consumePendingUploadKeys } from "@/lib/pending-upload";
 import { canonicalizeUrl } from "@/lib/url";
 import { isBlogPubliclyVisible } from "@/lib/blog";
+import { locales, type Locale } from "@/i18n/routing";
+import type { BlogTranslationLink } from "@/types/blog";
 import { getRichTextImageUrls } from "@/lib/rich-text";
 import { sanitizeRichTextHtml } from "@/lib/rich-text-html";
 import { isChannelEditor } from "@/lib/services/channel";
@@ -13,8 +16,8 @@ import { resolveTranslation, type TranslationInfo } from "@/lib/channel-translat
 import { generateShortId } from "@/lib/id";
 import { BLOG_UPLOAD_FOLDER, deriveBlogSlug, normalizeCategoryName } from "@/lib/validation";
 import { resolveCategoryIds, setBlogPostCategories } from "@/lib/services/category";
-import { andWhere, buildFeedSearchWhere, resolveFeedScopeWhere } from "@/lib/services/feed-scope";
-import { ERROR_BLOG_EDIT_CONFLICT, ERROR_BLOG_ID_COLLISION } from "@/lib/error-messages";
+import { andWhere, buildFeedSearchWhere, publicVisibilityFilter, resolveFeedScopeWhere } from "@/lib/services/feed-scope";
+import { ERROR_BLOG_EDIT_CONFLICT, ERROR_BLOG_ID_COLLISION, ERROR_BLOG_TRANSLATION_LANGUAGE } from "@/lib/error-messages";
 import type { Prisma } from "@prisma/client";
 import type { PostChannel } from "@/types/post";
 import type { CategoryRef } from "@/types/category";
@@ -42,6 +45,7 @@ export interface BlogPostResponse {
   coverUrl: string | null;
   isPublic: boolean;
   language: string;
+  translationGroupId?: string | null;
   publishedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -101,7 +105,7 @@ export interface UpdateBlogPostData {
   categories?: string[] | null;
 }
 
-export const blogPostInclude = {
+const blogPostInclude = {
   channel: {
     include: {
       translations: { select: { language: true, name: true, slug: true } },
@@ -109,6 +113,11 @@ export const blogPostInclude = {
   },
   categories: { include: { category: { select: { id: true, name: true, slug: true, language: true } } } },
 };
+
+export const blogPostResponseQuery = {
+  include: blogPostInclude,
+  omit: { imageUrls: true },
+} as const;
 
 export function toBlogPostResponse<
   Raw extends {
@@ -221,7 +230,7 @@ export async function getBlogPosts(
 export async function getBlogPostById(id: string, language?: string): Promise<BlogPostResponse | null> {
   const post = await prisma.blogPost.findUnique({
     where: { id },
-    include: blogPostInclude,
+    ...blogPostResponseQuery,
   });
 
   if (!post) return null;
@@ -231,7 +240,7 @@ export async function getBlogPostById(id: string, language?: string): Promise<Bl
 export async function getBlogPostByShortId(shortId: string, language?: string): Promise<BlogPostResponse | null> {
   const post = await prisma.blogPost.findUnique({
     where: { shortId },
-    include: blogPostInclude,
+    ...blogPostResponseQuery,
   });
 
   if (!post) return null;
@@ -390,17 +399,13 @@ export async function createBlogPost(
               create: categoryIds.map((categoryId) => ({ category: { connect: { id: categoryId } } })),
             },
           },
-          include: blogPostInclude,
+          ...blogPostResponseQuery,
         });
       });
       break;
     } catch (error) {
       if ((error as { code?: string })?.code === "P2002") {
-        const target = (error as { meta?: { target?: string[] | string } }).meta?.target;
-        const onShortId = Array.isArray(target)
-          ? target.includes("shortId")
-          : typeof target === "string" && target.includes("shortId");
-        if (onShortId && attempt < MAX_SHORT_ID_ATTEMPTS) continue;
+        if (isPrismaUniqueConstraintOn(error, "shortId") && attempt < MAX_SHORT_ID_ATTEMPTS) continue;
         throw new ConflictError(ERROR_BLOG_ID_COLLISION);
       }
       throw error;
@@ -409,6 +414,81 @@ export async function createBlogPost(
 
   return toBlogPostResponse(rawPost, requestLanguage ?? "en") as BlogPostResponse;
 }
+
+/** Copy from the saved article under a row lock, so cleanup cannot remove its
+ * last reference between reading the source and committing the new draft. */
+export async function createBlogTranslation(id: string, userId: string, language: Locale) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await prisma.$transaction(async (tx) => {
+        const owned = blogPostAuthorFilter(id, userId);
+        if (!await tx.blogPost.count({ where: owned })) throw new NotFoundError();
+        await tx.$queryRaw`SELECT id FROM "BlogPost" WHERE id = ${id} FOR UPDATE`;
+        const source = await tx.blogPost.findFirst({ where: owned });
+        if (!source) throw new NotFoundError();
+        if (source.language === language) throw new ValidationError(ERROR_BLOG_TRANSLATION_LANGUAGE);
+
+        const translationGroupId = source.translationGroupId ?? source.id;
+        const existing = await tx.blogPost.findUnique({
+          where: { translationGroupId_language: { translationGroupId, language } },
+          ...blogPostResponseQuery,
+        });
+        if (existing) {
+          const isUntouchedDraft = !existing.isPublic && existing.title === source.title &&
+            existing.excerpt === source.excerpt && existing.content === source.content;
+          return {
+            post: toBlogPostResponse(existing, language),
+            created: false,
+            sourceLanguage: isUntouchedDraft ? source.language : null,
+          };
+        }
+
+        if (!source.translationGroupId) {
+          await tx.blogPost.update({
+            where: { id },
+            data: { translationGroupId, updatedAt: source.updatedAt },
+          });
+        }
+        const draft = await tx.blogPost.create({
+          data: {
+            shortId: generateShortId(),
+            translationGroupId,
+            language,
+            channelId: source.channelId,
+            title: source.title,
+            excerpt: source.excerpt,
+            content: source.content,
+            contentHtml: source.contentHtml,
+            coverUrl: source.coverUrl,
+            isPublic: false,
+          },
+          ...blogPostResponseQuery,
+        });
+        return { post: toBlogPostResponse(draft, language), created: true, sourceLanguage: source.language };
+      });
+    } catch (error) {
+      // Requests from different versions lock different rows. The unique
+      // constraint arbitrates their race, then the retry opens the winner.
+      const collision = isPrismaUniqueConstraintOn(error, "translationGroupId") || isPrismaUniqueConstraintOn(error, "shortId");
+      if (!collision) throw error;
+      if (attempt >= MAX_SHORT_ID_ATTEMPTS) throw new ConflictError(ERROR_BLOG_ID_COLLISION);
+    }
+  }
+}
+
+export const getPublicBlogTranslations = cache(async (translationGroupId: string | null | undefined): Promise<BlogTranslationLink[]> => {
+  if (!translationGroupId) return [];
+  const rows = await prisma.blogPost.findMany({
+    where: {
+      translationGroupId,
+      language: { in: [...locales] },
+      ...publicVisibilityFilter(new Date()),
+    },
+    select: { language: true, shortId: true, slug: true },
+    take: locales.length,
+  });
+  return rows.map((row) => ({ ...row, language: row.language as Locale }));
+});
 
 function blogPostAuthorFilter(id: string, userId: string): Prisma.BlogPostWhereInput {
   return {
@@ -471,7 +551,7 @@ export async function updateBlogPost(
 ): Promise<BlogPostResponse> {
   const existing = await prisma.blogPost.findUnique({
     where: { id },
-    select: { id: true, title: true, excerpt: true, content: true, contentHtml: true, coverUrl: true, updatedAt: true, language: true, channel: { select: { id: true, ownerId: true } } },
+    select: { id: true, title: true, excerpt: true, content: true, contentHtml: true, coverUrl: true, updatedAt: true, language: true, translationGroupId: true, channel: { select: { id: true, ownerId: true } } },
   });
   if (!existing) throw new NotFoundError();
   if (existing.channel.ownerId !== userId && !await isChannelEditor(existing.channel.id, userId)) {
@@ -510,7 +590,10 @@ export async function updateBlogPost(
     : null;
   if (data.contentHtml !== undefined) postData.contentHtml = articleBody?.contentHtml;
   if (data.isPublic !== undefined) postData.isPublic = data.isPublic;
-  if (data.language !== undefined) postData.language = data.language;
+  if (data.language !== undefined && data.language !== existing.language) {
+    if (existing.translationGroupId) throw new ConflictError(ERROR_BLOG_EDIT_CONFLICT);
+    postData.language = data.language;
+  }
   if (data.publishedAt !== undefined) postData.publishedAt = data.publishedAt;
 
   const nextExcerpt = (data.excerpt !== undefined ? postData.excerpt : existing.excerpt) as
@@ -530,6 +613,7 @@ export async function updateBlogPost(
   // snapshot in the write so concurrent saves cannot replace it underneath us.
   const mediaSnapshot = {
     updatedAt: existing.updatedAt,
+    ...(postData.language !== undefined ? { translationGroupId: existing.translationGroupId } : {}),
     ...(articleBody ? { content: existing.content, contentHtml: existing.contentHtml } : {}),
     ...(data.coverUrl !== undefined ? { coverUrl: existing.coverUrl } : {}),
   };
@@ -557,7 +641,7 @@ export async function updateBlogPost(
       // the article's (possibly newly patched) language.
       await setBlogPostCategories(tx, id, await resolveCategoryIds(tx, data.categories ?? [], data.language ?? existing.language));
     }
-    return tx.blogPost.findUniqueOrThrow({ where: { id }, include: blogPostInclude });
+    return tx.blogPost.findUniqueOrThrow({ where: { id }, ...blogPostResponseQuery });
   });
 
   const removed = articleBody?.removed ?? [];

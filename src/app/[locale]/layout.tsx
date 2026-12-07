@@ -2,7 +2,7 @@ import SiteLayout from "@/components/SiteLayout";
 import { getTranslations } from "next-intl/server";
 import { routing } from "@/i18n/routing";
 import { getSiteUrl } from "@/lib/url";
-import { DEFAULT_OG_IMAGE } from "@/lib/seo";
+import { DEFAULT_OG_IMAGE, getLanguageAlternates, getOpenGraphLocale } from "@/lib/seo";
 
 const siteUrl = getSiteUrl();
 
@@ -32,7 +32,7 @@ export async function generateMetadata({ params }: Omit<Props, "children">) {
       type: "website" as const,
       siteName: "Sincere Bhakti",
       url: siteUrl,
-      locale: locale === "en" ? "en_US" : locale === "cs" ? "cs_CZ" : "sk_SK",
+      locale: getOpenGraphLocale(locale),
       images: [DEFAULT_OG_IMAGE],
     },
     twitter: {
@@ -43,11 +43,7 @@ export async function generateMetadata({ params }: Omit<Props, "children">) {
       follow: true,
     },
     alternates: {
-      languages: {
-        en: siteUrl,
-        cs: `${siteUrl}/cs`,
-        sk: `${siteUrl}/sk`,
-      },
+      languages: getLanguageAlternates("/"),
     },
   };
 }

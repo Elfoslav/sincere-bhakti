@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useEditor, EditorContent } from "@tiptap/react";
+import { useEditor, useEditorState, EditorContent } from "@tiptap/react";
 import { useTranslations } from "next-intl";
 import {
   Video,
@@ -74,6 +74,13 @@ export default function BlogEditor({
         plainLength: extractPlainText(contentJson).trim().length,
       });
     },
+  });
+
+  const selectedImageAlt = useEditorState({
+    editor,
+    selector: ({ editor: activeEditor }) => activeEditor?.isActive("image")
+      ? String(activeEditor.getAttributes("image").alt ?? "")
+      : null,
   });
 
   useEffect(() => { editor?.setEditable(editable); }, [editor, editable]);
@@ -291,6 +298,15 @@ export default function BlogEditor({
             {t("cancel")}
           </Button>
         </div>
+      )}
+      {selectedImageAlt != null && (
+        <label className="flex items-center gap-2 border-b border-sand/60 p-2 text-sm">
+          <span>{t("imageAltText")}</span>
+          <Input value={selectedImageAlt} disabled={!editable}
+            onChange={(event) => editor.commands.updateAttributes("image", { alt: event.target.value })}
+            onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
+          />
+        </label>
       )}
       <EditorContent editor={editor} />
       <p className="rounded-b-lg border-t border-sand/60 px-3 py-1 text-right text-xs tabular-nums text-muted-foreground">

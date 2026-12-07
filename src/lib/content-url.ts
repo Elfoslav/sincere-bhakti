@@ -1,7 +1,7 @@
 export type ContentKind = "posts" | "blog" | "gallery";
 
 export function makeContentUrl(kind: ContentKind, shortId: string, slug?: string | null): string {
-  return slug ? `/${kind}/${shortId}/${slug}` : `/${kind}/${shortId}`;
+  return slug ? `/${kind}/${shortId}/${encodeURIComponent(slug)}` : `/${kind}/${shortId}`;
 }
 
 /**
@@ -23,5 +23,7 @@ export function makeStaleSlugRedirect(
 ): string | null {
   if (providedSlug === undefined) return null;
   if (providedSlug === currentSlug) return null;
+  // A locale rewrite can leave the dynamic segment URL-encoded.
+  if (currentSlug && providedSlug === encodeURIComponent(currentSlug)) return null;
   return makeContentUrl(kind, shortId, currentSlug);
 }

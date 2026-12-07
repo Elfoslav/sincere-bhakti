@@ -28,6 +28,8 @@ import { usePendingMediaUploads } from "@/lib/hooks/usePendingMediaUploads";
 import { useIdentity } from "@/components/IdentityProvider";
 import CategoryPicker from "@/components/CategoryPicker";
 import { BLOG_UPLOAD_FOLDER, MAX_MEDIA_ITEMS_PER_POST, BLOG_TITLE_MAX_LENGTH, BLOG_SLUG_MAX_LENGTH, BLOG_EXCERPT_MAX_LENGTH, MAX_IMAGE_SIZE_BYTES, maxUploadSizeForContentType, getImageAcceptString, deriveBlogSlug } from "@/lib/validation";
+import { localeNames, type Locale } from "@/i18n/routing";
+import { supportsBrowserTranslation, translateBlogDraft } from "@/lib/browser-translation";
 import { BYTES_PER_MB } from "@/lib/format";
 import type { BlogPost } from "@/types/blog";
 
@@ -47,6 +49,8 @@ export interface BlogFormProps extends ComposerFormState {
   initialIsPublic?: boolean;
   initialPublishedAt?: string | null;
   initialCategories?: string[];
+  initialLanguage?: string;
+  translationSourceLanguage?: string;
   // `exit` tells the caller whether the author is done (Save & leave / Save):
   // edit callers keep the modal open on stay and close on leave.
   onSuccess: (post: BlogPost, exit: boolean) => void;
@@ -67,6 +71,8 @@ export default function BlogForm({
   initialIsPublic = true,
   initialPublishedAt = "",
   initialCategories = [],
+  initialLanguage,
+  translationSourceLanguage,
   onSuccess,
   onCancel,
   onDirtyChange,
@@ -79,6 +85,7 @@ export default function BlogForm({
   const [createId, setCreateId] = useState(() => crypto.randomUUID());
   const { activeChannelId } = useIdentity();
   const locale = useLocale();
+  const language = initialLanguage ?? locale;
   const t = useTranslations("BlogPage");
   const common = useTranslations("Common");
 
@@ -105,6 +112,8 @@ export default function BlogForm({
   const [publishedAt, setPublishedAt] = useState(
     initialPublishedAt ? toDateTimeLocalValue(initialPublishedAt) : toDateTimeLocalValue(new Date()),
   );
+  const [translating, setTranslating] = useState(false);
+  const [translationComplete, setTranslationComplete] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadingImages, setUploadingImages] = useState(false);
@@ -153,6 +162,8 @@ export default function BlogForm({
     publishInTimeline,
   };
   const isDirty = isBlogDraftDirty(currentSnapshot, savedSnapshot);
+  const canOfferTranslation = !!translationSourceLanguage && !translationComplete &&
+    title === initialTitle && excerpt === (initialExcerpt ?? "") && content === (initialContent ?? "");
 
   useEffect(() => {
     if (mode !== "edit" || !postId || !session) return;
@@ -177,7 +188,7 @@ export default function BlogForm({
     };
   }, [mode, postId, session]);
 
-  const busy = submitting || uploading || uploadingImages;
+  const busy = submitting || uploading || uploadingImages || translating;
   useEffect(() => { onSubmittingChange?.(busy); }, [busy, onSubmittingChange]);
 
   // Report dirtiness for host leave-guards (the edit modal confirm); fires
@@ -428,7 +439,7 @@ export default function BlogForm({
         // An empty slug omits the field so the server derives it from the
         // title; a filled one is normalized server-side (deriveBlogSlug).
         ...(slug.trim() ? { slug: slug.trim() } : {}),
-        excerpt: excerpt.trim() || undefined,
+        excerpt: excerpt.trim() || (isEditLike ? null : undefined),
         content: resolvedContent,
         contentHtml: resolvedHtml,
         // Explicit null clears the cover on edit; create omits it instead
@@ -439,7 +450,7 @@ export default function BlogForm({
         categories: isEditLike ? categories : (categories.length > 0 ? categories : undefined),
         isPublic,
         channelId: isEditLike ? undefined : (postingChannel?.id ?? activeChannelId ?? undefined),
-        language: locale,
+        language,
         ...(parsedPublishedAt ? { publishedAt: parsedPublishedAt.toISOString() } : {}),
       };
       const url = isEditLike ? `/api/blog-posts/${targetId}` : "/api/blog-posts";
@@ -548,6 +559,25 @@ export default function BlogForm({
     void persistArticle(mode === "edit" && isPublic);
   }
 
+  async function handleTranslate() {
+    if (!translationSourceLanguage || !canOfferTranslation) return;
+    setTranslating(true);
+    try {
+      const translated = await translateBlogDraft(translationSourceLanguage, language, { title, excerpt, content });
+      setTitle(translated.title);
+      if (!slugCustomized) setSlug(deriveBlogSlug(translated.title) ?? "");
+      setExcerpt(translated.excerpt);
+      setContent(translated.content);
+      setContentHtml(translated.contentHtml);
+      setEditorKey((key) => key + 1);
+      setTranslationComplete(true);
+    } catch {
+      toast.error(t("browserTranslationFailed"));
+    } finally {
+      setTranslating(false);
+    }
+  }
+
   function handleSaveAndLeave() {
     void persistArticle(true);
   }
@@ -565,6 +595,17 @@ export default function BlogForm({
     <form onSubmit={handleSubmit}>
       <fieldset disabled={busy || !isVerified} className="min-w-0 space-y-3">
       {mode === "create" && <ContentPublishingContext channel={postingChannel} />}
+      {(translationSourceLanguage || language !== locale) && (
+        <div className="space-y-2 text-sm text-muted-foreground">
+          <p>{t("translationDraftLanguage", { language: localeNames[language as Locale] ?? language })}</p>
+          {canOfferTranslation && supportsBrowserTranslation() && (
+            <Button type="button" variant="outline" onClick={handleTranslate}>
+              {t(translating ? "browserTranslating" : "browserTranslate")}
+            </Button>
+          )}
+          {translationComplete && <p role="status">{t("browserTranslationReview")}</p>}
+        </div>
+      )}
       {mode === "edit" && !isVerified ? (
         <p className="text-sm text-muted-foreground">{t("verifyToPost")}</p>
       ) : null}
@@ -628,7 +669,7 @@ export default function BlogForm({
         <label htmlFor="blog-categories" className="mb-1 block text-sm font-medium text-muted-foreground">
           {t("categoriesLabel")}
         </label>
-        <CategoryPicker id="blog-categories" value={categories} onChange={setCategories} />
+        <CategoryPicker id="blog-categories" language={language} value={categories} onChange={setCategories} />
       </div>
       <div>
         {effectiveCover ? (

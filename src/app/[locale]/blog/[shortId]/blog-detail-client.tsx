@@ -3,6 +3,7 @@
 import { useState, useCallback, useMemo } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSession } from "next-auth/react";
+import { localeNames, type Locale } from "@/i18n/routing";
 import { Link, useRouter } from "@/i18n/navigation";
 import MediaLightbox from "@/components/ui/MediaLightbox";
 import BlogAnalytics from "@/components/BlogAnalytics";
@@ -17,18 +18,21 @@ import ReadingProgress from "@/components/ReadingProgress";
 import ArticleRecommendations from "@/components/ArticleRecommendations";
 import { LoadableMedia } from "@/components/ui/loadable-media";
 import { useIdentity } from "@/components/IdentityProvider";
+import { persistExplicitLocale } from "@/lib/locale-choice";
 import { getBlogUrl } from "@/lib/blog-url";
 import { estimateReadingMinutes, formatBlogDate } from "@/lib/blog";
-import type { BlogPost, BlogRecommendations } from "@/types/blog";
+import type { BlogPost, BlogRecommendations, BlogTranslationLink } from "@/types/blog";
 
 export default function BlogDetailClient({
   post: initialPost,
   contentHtml,
   recommendations = { channelPosts: [], otherPosts: [] },
+  translations = [],
 }: {
   post: BlogPost | null;
   contentHtml: string;
   recommendations?: BlogRecommendations;
+  translations?: BlogTranslationLink[];
 }) {
   const { data: session } = useSession();
   const { identities } = useIdentity();
@@ -40,6 +44,7 @@ export default function BlogDetailClient({
   const homeT = useTranslations("HomePage");
   const [editedPost, setEditedPost] = useState<BlogPost | null>(null);
   const [editingPost, setEditingPost] = useState<BlogPost | null>(null);
+  const [translationSourceLanguage, setTranslationSourceLanguage] = useState<string>();
 
   const displayedPost =
     editedPost && initialPost && editedPost.id === initialPost.id
@@ -60,6 +65,9 @@ export default function BlogDetailClient({
         router.replace(getBlogUrl(updatedPost.shortId, updatedPost.slug));
       }
       setEditedPost(updatedPost);
+    } else if (exit) {
+      persistExplicitLocale(updatedPost.language as Locale);
+      router.push(getBlogUrl(updatedPost.shortId, updatedPost.slug), { locale: updatedPost.language as Locale });
     }
     // Save & stay refreshes the page behind the still-open modal.
     if (exit) setEditingPost(null);
@@ -82,12 +90,13 @@ export default function BlogDetailClient({
   const isScheduled = displayedPost.publishedAt ? new Date(displayedPost.publishedAt) > new Date() : false;
 
   const readingMinutes = estimateReadingMinutes(html);
+  const otherLanguages = translations.filter((version) => version.language !== displayedPost.language);
 
   return (
     <BlogLayout title={displayedPost.title} containerClassName="blog-detail-container page-space">
       <ReadingProgress />
       <div className="blog-reading-grid" data-has-recommendations={Boolean(recommendations.channelPosts.length || recommendations.otherPosts.length)}>
-      <article className="blog-reading-article">
+      <article className="blog-reading-article" lang={displayedPost.language}>
         <header className="blog-article-header">
           <CategoryChips categories={displayedPost.categories} onSelect={(category) => router.push(`/blog/category/${category.slug}`)} className="article-row-categories" />
           <h1 className="font-heading blog-article-title">{displayedPost.title}</h1>
@@ -115,9 +124,26 @@ export default function BlogDetailClient({
               currentUserId={session?.user?.id}
               manageableChannelIds={manageableChannelIds}
               onDelete={handleDelete}
-              onEdit={() => setEditingPost(displayedPost)}
+              onEdit={() => {
+                setTranslationSourceLanguage(undefined);
+                setEditingPost(displayedPost);
+              }}
+              onOpenTranslation={session?.user?.emailVerifiedAt ? (draft, sourceLanguage) => {
+                setTranslationSourceLanguage(sourceLanguage);
+                setEditingPost(draft);
+              } : undefined}
             />
           </div>
+          {otherLanguages.length > 0 && (
+            <nav aria-label={t("articleTranslations")} className="mt-4 flex flex-wrap gap-3 text-sm">
+              {otherLanguages.map((version) => (
+                <Link key={version.language} href={getBlogUrl(version.shortId, version.slug)} locale={version.language}
+                  hrefLang={version.language} lang={version.language} onClick={() => persistExplicitLocale(version.language)} className="text-primary underline underline-offset-4">
+                  {localeNames[version.language]}
+                </Link>
+              ))}
+            </nav>
+          )}
         </header>
         {displayedPost.coverUrl ? (
           <figure className="blog-article-cover">
@@ -166,6 +192,7 @@ export default function BlogDetailClient({
       )}
       <EditBlogModal
         post={editingPost}
+        translationSourceLanguage={translationSourceLanguage}
         open={editingPost !== null}
         onOpenChange={(open) => { if (!open) setEditingPost(null); }}
         onSuccess={handleEditSuccess}

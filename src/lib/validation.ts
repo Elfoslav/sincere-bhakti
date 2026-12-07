@@ -312,6 +312,8 @@ const blogTitleField = z.string().trim().min(1).max(BLOG_TITLE_MAX_LENGTH);
 // User-supplied blog slugs are permissive on purpose (any 1..100 chars):
 // the service normalizes them with deriveBlogSlug so "My Custom Slug!"
 // stores as "my-custom-slug" instead of failing validation.
+export const createBlogTranslationSchema = z.object({ language: z.enum(locales) });
+
 const blogSlugField = z.string().trim().min(1).max(BLOG_SLUG_MAX_LENGTH);
 const blogExcerptField = z.string().trim().max(BLOG_EXCERPT_MAX_LENGTH).optional();
 // Stored article bodies are Tiptap JSON: cap the raw string for storage, and
@@ -530,12 +532,12 @@ export function normalizeCategoryName(name: string): string {
     .replace(/(^|[ -])(\S)/g, (_, space: string, char: string) => space + char.toUpperCase());
 }
 
-// Lowercases, folds diacritics, and collapses non-alphanumeric runs to single
+// Lowercases, folds diacritics, and preserves Devanagari, and collapses separator runs to single
 // dashes (no length limit). The building block for post slugs.
 function slugifyText(text: string): string {
   return stripDiacritics(text)
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/[^a-z0-9\p{Script=Devanagari}]+/gu, "-")
     .replace(/^-+|-+$/g, "");
 }
 

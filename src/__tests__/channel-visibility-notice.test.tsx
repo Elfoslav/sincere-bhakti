@@ -22,6 +22,7 @@ vi.mock("@/i18n/navigation", () => ({
   ),
 }));
 
+import { locales } from "@/i18n/routing";
 import ChannelVisibilityNotice from "@/app/[locale]/channels/[slug]/channel-visibility-notice";
 
 const STORAGE_PREFIX = "channel-visibility-notice:";
@@ -49,7 +50,7 @@ describe("ChannelVisibilityNotice", () => {
       <ChannelVisibilityNotice
         channelId="ch-1"
         channelSlug="john"
-        availableLanguages={["en", "cs", "sk"]}
+        availableLanguages={[...locales]}
         show={true}
       />,
     );

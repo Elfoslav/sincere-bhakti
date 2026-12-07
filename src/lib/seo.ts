@@ -88,6 +88,7 @@ const OG_LOCALES: Record<string, string> = {
   en: "en_US",
   cs: "cs_CZ",
   sk: "sk_SK",
+  hi: "hi_IN",
 };
 
 export function normalizeSeoText(value: string | null | undefined): string {

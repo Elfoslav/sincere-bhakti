@@ -67,3 +67,7 @@ describe("deriveBlogSlug", () => {
     }
   });
 });
+
+it("keeps Devanagari letters and vowel signs in a Hindi title", () => {
+  expect(deriveBlogSlug("भक्ति का मार्ग!")).toBe("भक्ति-का-मार्ग");
+});

@@ -1,3 +1,4 @@
+import type { Locale } from "@/i18n/routing";
 import type { PostChannel } from "@/types/post";
 import type { CategoryRef } from "@/types/category";
 
@@ -22,4 +23,15 @@ export interface BlogPost {
 export interface BlogRecommendations<T = BlogPost> {
   channelPosts: T[];
   otherPosts: T[];
+}
+
+export interface BlogTranslationLink {
+  language: Locale;
+  shortId: string;
+  slug: string | null;
+}
+
+export interface BlogTranslationResponse {
+  post: BlogPost;
+  sourceLanguage: string | null;
 }

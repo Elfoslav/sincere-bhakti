@@ -53,11 +53,23 @@ describe("filterOrphanedMediaUrls", () => {
   });
 
   it("keeps URLs still used as a blog cover", async () => {
-    vi.mocked(prisma.blogPost.findMany).mockResolvedValue([{ coverUrl: "https://pub.r2.dev/blog/b/cover.jpg" }]);
+    vi.mocked(prisma.blogPost.findMany).mockResolvedValue([{ imageUrls: ["https://pub.r2.dev/blog/b/cover.jpg"] }] as never);
 
     const result = await filterOrphanedMediaUrls(["https://pub.r2.dev/blog/b/cover.jpg"]);
 
     expect(result).toEqual([]);
+  });
+
+  it("keeps an inline image still referenced by a translated article", async () => {
+    const shared = "https://pub.r2.dev/blog/english/source.jpg";
+    const orphan = "https://pub.r2.dev/blog/english/removed.jpg";
+    vi.mocked(prisma.blogPost.findMany).mockResolvedValue([{ imageUrls: [shared] }] as never);
+
+    expect(await filterOrphanedMediaUrls([`${shared}?v=1`, orphan])).toEqual([orphan]);
+    expect(prisma.blogPost.findMany).toHaveBeenCalledWith({
+      where: { imageUrls: { hasSome: [shared, orphan] } },
+      select: { imageUrls: true },
+    });
   });
 
   it("keeps URLs still used solely as an album cover", async () => {

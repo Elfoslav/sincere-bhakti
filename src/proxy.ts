@@ -6,6 +6,7 @@ import { routing } from "@/i18n/routing";
 import {
   EXPLICIT_LOCALE_COOKIE,
   explicitRedirectPath,
+  getPathLocale,
   parseExplicitLocale,
 } from "@/lib/locale-choice";
 
@@ -17,7 +18,8 @@ const handleI18nNoDetection = createMiddleware({ ...routing, localeDetection: fa
 export default async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  const normalized = pathname.replace(/^\/(sk|cs)(\/|$)/, "/");
+  const locale = getPathLocale(pathname);
+  const normalized = (locale ? pathname.slice(locale.length + 1) : pathname) || "/";
   const isAuthPage =
     normalized === "/login" || normalized === "/register";
 
@@ -25,9 +27,8 @@ export default async function middleware(req: NextRequest) {
     const token = await getToken({ req, secret: process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET });
 
     if (token) {
-      const localeMatch = pathname.match(/^\/(sk|cs)/);
       return NextResponse.redirect(
-        new URL(localeMatch?.[1] ? `/${localeMatch[1]}` : "/", req.url),
+        new URL(locale ? `/${locale}` : "/", req.url),
       );
     }
   }
@@ -43,10 +44,13 @@ export default async function middleware(req: NextRequest) {
       url.pathname = redirectPath;
       return NextResponse.redirect(url);
     }
-    return handleI18nNoDetection(req);
   }
 
-  return handleI18n(req);
+  const response = (explicit ? handleI18nNoDetection : handleI18n)(req);
+  // Each article translation has its own short ID. The page supplies its
+  // actual alternates after checking publication state.
+  if (/^\/blog\/[0-9a-f]{8}(?:\/|$)/i.test(normalized)) response.headers.delete("link");
+  return response;
 }
 
 export const config = {

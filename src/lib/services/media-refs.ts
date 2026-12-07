@@ -1,7 +1,4 @@
 import { prisma } from "@/lib/prisma";
-import { getRichTextImageUrls } from "@/lib/rich-text";
-import { extractKey } from "@/lib/services/upload";
-import { BLOG_UPLOAD_FOLDER } from "@/lib/validation";
 import { canonicalizeUrl } from "@/lib/url";
 
 /**
@@ -17,14 +14,7 @@ import { canonicalizeUrl } from "@/lib/url";
 export async function filterOrphanedMediaUrls(urls: string[]): Promise<string[]> {
   const canonical = urls.map(canonicalizeUrl);
   if (canonical.length === 0) return [];
-  // Body images are bound to the article ID in their R2 key. Read only
-  // those articles, so checking references never scans every blog body.
-  const domain = process.env.R2_PUBLIC_URL;
-  const articleIds = domain ? [...new Set(canonical.flatMap((url) => {
-    const [folder, id] = extractKey(url, domain)?.split("/") ?? [];
-    return folder === BLOG_UPLOAD_FOLDER && id ? [id] : [];
-  }))] : [];
-  const [inPosts, inAlbums, inBlogs, inAlbumCovers, inArticleBodies] = await Promise.all([
+  const [inPosts, inAlbums, inBlogs, inAlbumCovers] = await Promise.all([
     prisma.media.findMany({
       where: { url: { in: canonical } },
       select: { url: true },
@@ -36,8 +26,8 @@ export async function filterOrphanedMediaUrls(urls: string[]): Promise<string[]>
       distinct: ["url"],
     }),
     prisma.blogPost.findMany({
-      where: { coverUrl: { in: canonical } },
-      select: { coverUrl: true },
+      where: { imageUrls: { hasSome: canonical } },
+      select: { imageUrls: true },
     }),
     prisma.album.findMany({
       where: { coverUrl: { in: canonical } },
@@ -45,17 +35,11 @@ export async function filterOrphanedMediaUrls(urls: string[]): Promise<string[]>
       distinct: ["coverUrl"],
       take: canonical.length,
     }),
-    articleIds.length ? prisma.blogPost.findMany({
-      where: { id: { in: articleIds } },
-      select: { content: true },
-      take: articleIds.length,
-    }) : [],
   ]);
   const referenced = new Set([
     ...inPosts.map((m) => canonicalizeUrl(m.url)),
     ...inAlbums.map((m) => canonicalizeUrl(m.url)),
-    ...inBlogs.map((b) => b.coverUrl).filter((u): u is string => u !== null).map(canonicalizeUrl),
-    ...inArticleBodies.flatMap((blog) => getRichTextImageUrls(blog.content)),
+    ...inBlogs.flatMap((blog) => blog.imageUrls),
     ...inAlbumCovers.map((a) => a.coverUrl).filter((u): u is string => u !== null).map(canonicalizeUrl),
   ]);
   return canonical.filter((url) => !referenced.has(url));

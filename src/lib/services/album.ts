@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
+import { isPrismaUniqueConstraintOn } from "@/lib/prisma-errors";
 import { deleteMediaFiles, extractKey } from "@/lib/services/upload";
 import { filterOrphanedMediaUrls } from "@/lib/services/media-refs";
 import { deletePendingUploads } from "@/lib/pending-upload";
@@ -329,11 +330,7 @@ export async function createAlbum(
       break;
     } catch (error) {
       if ((error as { code?: string })?.code === "P2002") {
-        const target = (error as { meta?: { target?: string[] | string } }).meta?.target;
-        const onShortId = Array.isArray(target)
-          ? target.includes("shortId")
-          : typeof target === "string" && target.includes("shortId");
-        if (onShortId && attempt < MAX_SHORT_ID_ATTEMPTS) continue;
+        if (isPrismaUniqueConstraintOn(error, "shortId") && attempt < MAX_SHORT_ID_ATTEMPTS) continue;
         throw new ConflictError(ERROR_ALBUM_ID_COLLISION);
       }
       throw error;

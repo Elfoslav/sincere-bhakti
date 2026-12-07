@@ -666,13 +666,14 @@ describe("blog cover ownership", () => {
   });
 
   it("deletes the orphaned old cover file on replace", async () => {
+    const oldCover = "https://cdn.example.com/uploads/old.jpg";
     vi.mocked(prisma.blogPost.findUnique)
       .mockResolvedValueOnce({
         id: "blog-1",
         title: "T",
         excerpt: null,
         content: "x",
-        coverUrl: "https://cdn.example.com/uploads/old.jpg",
+        coverUrl: oldCover,
         channel: { id: "channel-1", ownerId: "user-1" },
       } as never)
       .mockResolvedValueOnce({ ...mockBlog, coverUrl } as never);
@@ -684,7 +685,7 @@ describe("blog cover ownership", () => {
 
     // findMany doubles as the orphan check: no remaining references.
     expect(prisma.blogPost.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ coverUrl: expect.anything() }) }),
+      expect.objectContaining({ where: { imageUrls: { hasSome: [oldCover] } } }),
     );
   });
 });

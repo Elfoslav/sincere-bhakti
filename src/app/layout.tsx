@@ -1,6 +1,7 @@
-import { Geist } from "next/font/google";
+import { Geist, Noto_Sans_Devanagari } from "next/font/google";
 import localFont from "next/font/local";
 import type { Viewport, Metadata } from "next";
+import { getLocale } from "next-intl/server";
 import { cookies } from "next/headers";
 import Script from "next/script";
 import { Analytics } from "@vercel/analytics/next";
@@ -17,6 +18,12 @@ import "./globals.css";
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],
+});
+
+const devanagari = Noto_Sans_Devanagari({
+  variable: "--font-devanagari",
+  subsets: ["devanagari"],
+  preload: false,
 });
 
 // Display serif for headings — the "Dawn Sādhana" voice. This is Marcellus
@@ -66,7 +73,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const session = await auth();
+  const [session, pageLocale] = await Promise.all([auth(), getLocale()]);
   const cookieStore = await cookies();
   const locale = parseExplicitLocale(cookieStore.get(EXPLICIT_LOCALE_COOKIE)?.value)
     ?? cookieStore.get("NEXT_LOCALE")?.value ?? routing.defaultLocale;
@@ -76,7 +83,7 @@ export default async function RootLayout({
     : null;
 
   return (
-    <html lang="en" className={`${geistSans.variable} ${headingFont.variable} h-full`}>
+    <html lang={pageLocale} className={`${geistSans.variable} ${headingFont.variable} ${devanagari.variable} h-full`}>
       <body className="min-h-full flex flex-col">
         <Providers session={session} initialIdentityState={initialIdentityState}>{children}</Providers>
         {process.env.VERCEL === "1" && <Analytics />}

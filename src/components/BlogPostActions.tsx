@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { getBlogUrl } from "@/lib/blog-url";
 import { isBlogPostManager } from "@/lib/blog";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import BlogTranslationDialog from "@/components/BlogTranslationDialog";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { BlogPost } from "@/types/blog";
@@ -24,12 +25,14 @@ export default function BlogPostActions({
   manageableChannelIds,
   onDelete,
   onEdit,
+  onOpenTranslation,
 }: {
   post: BlogPost;
   currentUserId?: string;
   manageableChannelIds?: string[];
   onDelete?: (id: string) => void;
   onEdit?: (postId: string) => void;
+  onOpenTranslation?: (draft: BlogPost, sourceLanguage?: string) => void;
 }) {
   const locale = useLocale();
   const t = useTranslations("BlogPage");
@@ -69,7 +72,7 @@ export default function BlogPostActions({
     }
   }, [post.id, t, onDelete]);
 
-  if (!canManage || (!onEdit && !onDelete)) return null;
+  if (!canManage || (!onEdit && !onDelete && !onOpenTranslation)) return null;
 
   return (
     <>
@@ -85,6 +88,7 @@ export default function BlogPostActions({
             icon={<Pencil className="size-4" />}
           />
         ) : null}
+        {onOpenTranslation && <BlogTranslationDialog key={post.id} post={post} onOpenTranslation={onOpenTranslation} />}
         {onDelete ? (
           <Button
             type="button"

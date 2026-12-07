@@ -1,6 +1,8 @@
 import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 import { getSiteUrl } from "@/lib/url";
-import { locales, routing } from "@/i18n/routing";
+import { routing, type Locale } from "@/i18n/routing";
+import { parseExplicitLocale } from "@/lib/locale-choice";
+import { loadLocaleMessages } from "@/i18n/messages";
 
 const ses = new SESv2Client({
   region: process.env.AWS_REGION,
@@ -21,8 +23,8 @@ type EmailTemplateParts = {
 // Only ever build links/import message files for a known locale. Any other
 // value (e.g. an unvalidated request field) falls back to the default so it
 // can't inject into the email HTML or the message-file import path.
-function normalizeLocale(locale: string): string {
-  return (locales as readonly string[]).includes(locale) ? locale : routing.defaultLocale;
+function normalizeLocale(locale: string): Locale {
+  return parseExplicitLocale(locale) ?? routing.defaultLocale;
 }
 
 // All five fields must be present — the template renders every one, so a
@@ -33,17 +35,17 @@ function isCompleteTemplate(parts: unknown): parts is EmailTemplateParts {
 }
 
 async function loadEmailTranslations(
-  locale: string,
+  locale: Locale,
   template: "verify" | "reset",
 ): Promise<EmailTemplateParts> {
   try {
-    const messages = (await import(`../../messages/${locale}.json`)).default;
+    const messages = await loadLocaleMessages(locale);
     const parts = messages.Emails?.[template];
     if (isCompleteTemplate(parts)) return parts;
   } catch {
     // fall through to en
   }
-  const fallback = (await import(`../../messages/en.json`)).default;
+  const fallback = await loadLocaleMessages(routing.defaultLocale);
   const parts = fallback.Emails?.[template];
   if (isCompleteTemplate(parts)) return parts;
   // en is expected to always be complete; fail loudly rather than send an
@@ -53,6 +55,7 @@ async function loadEmailTranslations(
 
 export function buildHtml(opts: {
   logoSrc: string;
+  locale?: string;
   heading: string;
   body: string;
   buttonText: string;
@@ -60,7 +63,7 @@ export function buildHtml(opts: {
   footer: string;
 }): string {
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${normalizeLocale(opts.locale ?? routing.defaultLocale)}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -151,7 +154,7 @@ export async function sendVerificationEmail(
   const siteUrl = getSiteUrl();
   const logoSrc = `${siteUrl}/images/sincere-bhakti-logo-200x137-transparent.png`;
   const link = `${siteUrl}/${safeLocale}/verify-email?token=${encodeURIComponent(token)}`;
-  const html = buildHtml({ logoSrc, heading: t.heading, body: t.body, buttonText: t.buttonText, link, footer: t.footer });
+  const html = buildHtml({ logoSrc, locale: safeLocale, heading: t.heading, body: t.body, buttonText: t.buttonText, link, footer: t.footer });
   await sendEmail(to, t.subject, html);
 }
 
@@ -165,6 +168,6 @@ export async function sendPasswordResetEmail(
   const siteUrl = getSiteUrl();
   const logoSrc = `${siteUrl}/images/sincere-bhakti-logo-200x137-transparent.png`;
   const link = `${siteUrl}/${safeLocale}/reset-password?token=${encodeURIComponent(token)}`;
-  const html = buildHtml({ logoSrc, heading: t.heading, body: t.body, buttonText: t.buttonText, link, footer: t.footer });
+  const html = buildHtml({ logoSrc, locale: safeLocale, heading: t.heading, body: t.body, buttonText: t.buttonText, link, footer: t.footer });
   await sendEmail(to, t.subject, html);
 }

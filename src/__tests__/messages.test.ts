@@ -3,9 +3,10 @@ import { createTranslator, type AbstractIntlMessages } from "next-intl";
 import en from "../../messages/en.json";
 import cs from "../../messages/cs.json";
 import sk from "../../messages/sk.json";
+import hi from "../../messages/hi.json";
 import { PASSWORD_MIN_LENGTH } from "@/lib/validation";
 
-const catalogs = { en, cs, sk };
+const catalogs = { en, cs, sk, hi };
 
 function flattenMessages(value: unknown, prefix = ""): Record<string, string> {
   if (typeof value === "string") return { [prefix]: value };
@@ -50,12 +51,16 @@ describe("message catalogs", () => {
       ? ["0 posts", "1 post", "2 posts", "4 posts", "5 posts", "21 posts"]
       : locale === "cs"
         ? ["0 příspěvků", "1 příspěvek", "2 příspěvky", "4 příspěvky", "5 příspěvků", "21 příspěvků"]
-        : ["0 príspevkov", "1 príspevok", "2 príspevky", "4 príspevky", "5 príspevkov", "21 príspevkov"];
+        : locale === "sk"
+          ? ["0 príspevkov", "1 príspevok", "2 príspevky", "4 príspevky", "5 príspevkov", "21 príspevkov"]
+          : ["0 पोस्ट", "1 पोस्ट", "2 पोस्ट", "4 पोस्ट", "5 पोस्ट", "21 पोस्ट"];
     const itemForms = locale === "en"
       ? ["0 items", "1 item", "2 items", "4 items", "5 items", "21 items"]
       : locale === "cs"
         ? ["0 položek", "1 položka", "2 položky", "4 položky", "5 položek", "21 položek"]
-        : ["0 položiek", "1 položka", "2 položky", "4 položky", "5 položiek", "21 položiek"];
+        : locale === "sk"
+          ? ["0 položiek", "1 položka", "2 položky", "4 položky", "5 položiek", "21 položiek"]
+          : ["0 आइटम", "1 आइटम", "2 आइटम", "4 आइटम", "5 आइटम", "21 आइटम"];
 
     it.each([0, 1, 2, 4, 5, 21])(`${locale} inflects counts correctly for %i`, (count) => {
       const index = [0, 1, 2, 4, 5, 21].indexOf(count);

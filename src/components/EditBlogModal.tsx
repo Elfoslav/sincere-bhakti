@@ -11,9 +11,11 @@ export default function EditBlogModal({
   open,
   onOpenChange,
   onSuccess,
+  translationSourceLanguage,
 }: {
   post: BlogPost | null;
   open: boolean;
+  translationSourceLanguage?: string;
   onOpenChange: (open: boolean) => void;
   // `exit` mirrors BlogForm: parents refresh lists on every save but dismiss
   // the modal (null the editing post) only on leave — otherwise Save & stay
@@ -30,13 +32,13 @@ export default function EditBlogModal({
   // continuations below touch state (no synchronous setState in effect).
   useEffect(() => {
     if (!post || post.content != null) return;
-    if (fetchedPost?.id === post.id && fetchedPost.content != null) return;
+    if (fetchedPost?.id === post.id) return;
     let cancelled = false;
     fetch(`/api/blog-posts/${post.id}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data: BlogPost | null) => {
         if (cancelled) return;
-        if (data && data.content != null) setFetchedPost(data);
+        if (data) setFetchedPost(data);
         else setFailedId(post.id);
       })
       .catch(() => {
@@ -51,12 +53,13 @@ export default function EditBlogModal({
 
   const fetched = fetchedPost && fetchedPost.id === post.id ? fetchedPost : null;
   const displayPost = post.content != null ? post : (fetched ?? post);
-  const ready = displayPost.content != null;
+  const ready = displayPost.content != null || fetched !== null;
 
   return (
     <ContentComposer open={open} onOpenChange={onOpenChange} title={t("editTitle")} wide>
       {({ complete, requestClose, formState }) => ready ? (
         <BlogForm key={displayPost.id} mode="edit" postId={displayPost.id}
+          initialLanguage={displayPost.language} translationSourceLanguage={translationSourceLanguage}
           initialTitle={displayPost.title} initialSlug={displayPost.slug} initialExcerpt={displayPost.excerpt}
           initialContent={displayPost.content} initialCoverUrl={displayPost.coverUrl} initialIsPublic={displayPost.isPublic}
           initialUpdatedAt={displayPost.updatedAt} initialPublishedAt={displayPost.publishedAt} initialCategories={displayPost.categories.map((c) => c.name)}

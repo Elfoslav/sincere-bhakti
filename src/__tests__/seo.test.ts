@@ -47,6 +47,7 @@ describe("seo helpers", () => {
         en: "https://example.test/channels/test",
         cs: "https://example.test/cs/channels/test",
         sk: "https://example.test/sk/channels/test",
+        hi: "https://example.test/hi/channels/test",
       },
     });
   });

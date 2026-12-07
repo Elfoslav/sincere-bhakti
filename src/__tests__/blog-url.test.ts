@@ -32,3 +32,10 @@ describe("getStaleBlogSlugRedirect", () => {
     expect(getStaleBlogSlugRedirect("old-title", "abc123", null)).toBe("/blog/abc123");
   });
 });
+
+it("round-trips a Devanagari slug through an encoded locale route", () => {
+  const slug = "भक्ति-का-मार्ग";
+  const path = getBlogUrl("abc12345", slug);
+  expect(path).toBe(`/blog/abc12345/${encodeURIComponent(slug)}`);
+  expect(getStaleBlogSlugRedirect(encodeURIComponent(slug), "abc12345", slug)).toBeNull();
+});

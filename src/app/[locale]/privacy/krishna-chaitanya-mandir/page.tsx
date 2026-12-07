@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
 import { krishnaChaitanyaMandirPrivacy } from "@/content/krishna-chaitanya-mandir-privacy";
+import { krishnaChaitanyaMandirPrivacyHindi } from "@/content/krishna-chaitanya-mandir-privacy-hi";
 import { checkRateLimit, getClientIp, RATE_LIMITS, RATE_LIMIT_PREFIX } from "@/lib/rate-limit";
 
 type Props = {
@@ -29,7 +30,7 @@ export default async function KrishnaChaitanyaMandirPrivacyPage({ params }: Prop
 	}
 
 	const t = await getTranslations("PrivacyPolicy");
-	const policy = krishnaChaitanyaMandirPrivacy;
+	const policy = locale === "hi" ? krishnaChaitanyaMandirPrivacyHindi : krishnaChaitanyaMandirPrivacy;
 
 	return (
 		<article className="reading-container page-space">
@@ -41,7 +42,7 @@ export default async function KrishnaChaitanyaMandirPrivacyPage({ params }: Prop
 
 			<div className="space-y-9">
 				<section className="space-y-3">
-					<h2 className="text-xl font-semibold text-deep">1. Introduction</h2>
+					<h2 className="text-xl font-semibold text-deep">{policy.introHeading}</h2>
 					{policy.intro.map((paragraph) => <p className="leading-relaxed text-muted-foreground" key={paragraph}>{paragraph}</p>)}
 				</section>
 

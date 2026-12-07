@@ -19,6 +19,8 @@ export const RATE_LIMITS = {
   deletePost: { limit: 40, windowMs: 3_600_000 },
   // Blog creation: 20 per hour per user
   createBlog: { limit: 20, windowMs: 3_600_000 },
+  // Blog translation draft: 20 per hour per user
+  createBlogTranslation: { limit: 20, windowMs: 3_600_000 },
   // Blog update: 30 per hour per user
   updateBlog: { limit: 30, windowMs: 3_600_000 },
   // Blog deletion: 30 per hour per user
@@ -114,6 +116,7 @@ export const RATE_LIMIT_PREFIX = {
   updatePost: "update-post",
   deletePost: "delete-post",
   createBlog: "create-blog",
+  createBlogTranslation: "create-blog-translation",
   updateBlog: "update-blog",
   deleteBlog: "delete-blog",
   upload: "upload",

@@ -8,6 +8,7 @@ export const krishnaChaitanyaMandirPrivacy = {
 	title: "Privacy Policy",
 	appName: "Krishna Chaitanya Mandir",
 	lastUpdated: "October 20, 2026",
+	introHeading: "1. Introduction",
 	intro: [
 		"Krishna Chaitanya Mandir (“we,” “our,” or “the App”) is a mobile application providing information about temple activities, spiritual events, news, and related devotional content.",
 		"We respect your privacy and are committed to protecting your personal information.",

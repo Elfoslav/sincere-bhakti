@@ -19,6 +19,7 @@ interface CategoryPickerProps {
   onChange: (names: string[]) => void;
   max?: number;
   id?: string;
+  language?: string;
 }
 
 /**
@@ -27,9 +28,10 @@ interface CategoryPickerProps {
  * row offers it (uniqueness is enforced server-side). Input is typed freely
  * and canonicalized to Title Case on select; multi-word names allowed.
  */
-export default function CategoryPicker({ value, onChange, max = CATEGORIES_MAX_PER_POST, id }: CategoryPickerProps) {
+export default function CategoryPicker({ value, onChange, max = CATEGORIES_MAX_PER_POST, id, language }: CategoryPickerProps) {
   const t = useTranslations("Categories");
   const locale = useLocale();
+  const categoryLanguage = language ?? locale;
   const [input, setInput] = useState("");
   const [results, setResults] = useState<CategoryRef[]>([]);
   const [open, setOpen] = useState(false);
@@ -44,7 +46,7 @@ export default function CategoryPicker({ value, onChange, max = CATEGORIES_MAX_P
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const params = new URLSearchParams({ limit: String(CATEGORY_SEARCH_LIMIT), language: locale });
+        const params = new URLSearchParams({ limit: String(CATEGORY_SEARCH_LIMIT), language: categoryLanguage });
         if (query) params.set("search", query);
         const res = await fetch(`/api/categories?${params}`, { signal: controller.signal });
         if (!res.ok) {
@@ -61,7 +63,7 @@ export default function CategoryPicker({ value, onChange, max = CATEGORIES_MAX_P
       clearTimeout(timer);
       controller.abort();
     };
-  }, [input, open, locale]);
+  }, [input, open, categoryLanguage]);
 
   const normalized = normalizeCategoryName(input);
   const canCreate =
