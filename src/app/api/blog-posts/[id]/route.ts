@@ -56,7 +56,7 @@ export async function PATCH(
     const parsed = parseBody(body, updateBlogPostSchema, "PATCH /api/blog-posts/[id]");
     if (parsed.response) return parsed.response;
 
-    const { title, slug, excerpt, content, coverUrl, contentHtml, isPublic, language, publishedAt, categories } = parsed.data;
+    const { title, slug, excerpt, content, coverUrl, contentHtml, isPublic, language, publishedAt, categories, machineTranslatedFrom } = parsed.data;
 
     if (coverUrl !== undefined && coverUrl !== null && !isSafeHttpUrl(coverUrl)) {
       return NextResponse.json({ error: ERROR_VALIDATION_COVER_INVALID }, { status: HTTP_BAD_REQUEST });
@@ -76,6 +76,7 @@ export async function PATCH(
     if (content !== undefined) data.content = content || null;
     if (coverUrl !== undefined) data.coverUrl = coverUrl || null;
     if (contentHtml !== undefined) data.contentHtml = contentHtml || null;
+    if (machineTranslatedFrom !== undefined) data.machineTranslatedFrom = machineTranslatedFrom;
     if (isPublic !== undefined) data.isPublic = isPublic;
     if (language !== undefined) data.language = language;
     if (publishedAt !== undefined) data.publishedAt = publishedAt;

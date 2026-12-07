@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Link, useRouter } from "@/i18n/navigation";
 import { getBlogUrl } from "@/lib/blog-url";
-import { estimateReadingMinutes, formatBlogDate } from "@/lib/blog";
+import { estimateReadingMinutes, formatBlogDate, getBlogTextLanguage } from "@/lib/blog";
 import { getSettledMediaStatus } from "@/components/ui/loadable-media";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,7 @@ import BlogExcerpt from "@/components/BlogExcerpt";
 import CategoryChips from "@/components/CategoryChips";
 import BlogPostActions from "@/components/BlogPostActions";
 import ChannelAvatar from "@/components/ChannelAvatar";
+import GoogleTranslateAttribution from "@/components/GoogleTranslateAttribution";
 import type { BlogPost } from "@/types/blog";
 
 export default function BlogCard({ post, currentUserId, manageableChannelIds, onDelete, onEdit, variant = "default", featured = false }: {
@@ -34,6 +35,7 @@ export default function BlogCard({ post, currentUserId, manageableChannelIds, on
   const [failedCover, setFailedCover] = useState<string | null>(null);
   const cover = post.coverUrl && post.coverUrl !== failedCover ? post.coverUrl : null;
   const Title = list ? "h2" : "h3";
+  const textLanguage = getBlogTextLanguage(post);
 
   if (variant === "compact") return (
     <article className="article-recommendation">
@@ -41,11 +43,12 @@ export default function BlogCard({ post, currentUserId, manageableChannelIds, on
         {/* eslint-disable-next-line @next/next/no-img-element -- compact author-supplied covers can use external storage domains */}
         {cover && <img src={cover} alt="" loading="lazy" onError={() => setFailedCover(cover)} className="article-recommendation-cover" />}
         <div className="min-w-0 flex-1">
-          <h3 className="font-heading article-recommendation-title line-clamp-2">{post.title}</h3>
+          <h3 className="font-heading article-recommendation-title line-clamp-2" lang={textLanguage}>{post.title}</h3>
           <p className="article-recommendation-meta">{post.channel.name}</p>
           <time className="article-recommendation-meta" dateTime={post.publishedAt ?? post.createdAt}>{date}</time>
         </div>
       </Link>
+      {post.machineTranslatedFrom && <GoogleTranslateAttribution />}
     </article>
   );
 
@@ -63,11 +66,12 @@ export default function BlogCard({ post, currentUserId, manageableChannelIds, on
         {list && <CategoryChips categories={post.categories} onSelect={(category) => router.push(`/blog/category/${category.slug}`)} className="article-row-categories" />}
         <div className="flex items-start justify-between gap-3">
           <Link href={getBlogUrl(post.shortId, post.slug)} className="min-w-0 flex-1 text-foreground underline-offset-4 transition-colors hover:text-primary hover:underline">
-            <Title className={list ? cn("font-heading article-row-title", featured ? "line-clamp-3" : "line-clamp-2") : featured ? "font-heading text-3xl leading-tight line-clamp-3 sm:text-4xl" : "font-heading text-xl leading-tight line-clamp-2 sm:text-2xl"}>{post.title}</Title>
+            <Title lang={textLanguage} className={list ? cn("font-heading article-row-title", featured ? "line-clamp-3" : "line-clamp-2") : featured ? "font-heading text-3xl leading-tight line-clamp-3 sm:text-4xl" : "font-heading text-xl leading-tight line-clamp-2 sm:text-2xl"}>{post.title}</Title>
           </Link>
           <BlogPostActions post={post} currentUserId={currentUserId} manageableChannelIds={manageableChannelIds} onDelete={onDelete} onEdit={onEdit} />
         </div>
-        <BlogExcerpt post={post} plain={list} className={list ? "article-row-excerpt" : "mt-3 text-sm leading-relaxed text-muted-foreground"} clampClassName={list ? "line-clamp-3" : "line-clamp-2"} />
+        <BlogExcerpt post={post} lang={textLanguage} plain={list} className={list ? "article-row-excerpt" : "mt-3 text-sm leading-relaxed text-muted-foreground"} clampClassName={list ? "line-clamp-3" : "line-clamp-2"} />
+        {post.machineTranslatedFrom && <GoogleTranslateAttribution />}
         <div className={list ? "article-row-byline" : "mt-3 flex flex-col gap-1"}>
           <Link href={`/blog/channel/${post.channel.slug}`} className={cn("truncate hover:text-primary", list ? "article-row-author" : "text-sm text-muted-foreground")}>
             {list && <ChannelAvatar name={post.channel.name} avatarUrl={post.channel.avatarUrl} size="xs" ariaHidden />}

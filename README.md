@@ -76,3 +76,18 @@ so it can start alongside a development server without sharing compilation state
 To target a server you have already started, set `PLAYWRIGHT_USE_EXISTING_SERVER=1`
 and `PLAYWRIGHT_BASE_URL` to its URL. A real-database run must target a server
 configured with `DATABASE_URL` equal to `TEST_DATABASE_URL`.
+
+## Automatic blog translation
+
+Enable the [Cloud Translation API](https://docs.cloud.google.com/translate/docs/setup)
+in a billing-enabled Google Cloud project. Restrict the API key to Cloud Translation
+and set `GOOGLE_TRANSLATE_API_KEY` in the server environment.
+
+Google includes the first 500,000 characters of standard text translation per
+month. To stay within that allowance, set the Basic API's project-wide quota
+for general model characters to 16,000 per day in a dedicated project and account
+for any other usage that shares the same monthly credit.
+
+When an author opens a new or untouched translation draft, the server sends its
+translatable text to Google. The author reviews and saves the result in the editor.
+Manual editing remains available when the service is unavailable.

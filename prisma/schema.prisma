@@ -163,6 +163,7 @@ model BlogPost {
   // Maintained by a PostgreSQL trigger from the cover and rich-text body.
   imageUrls          String[]           @default([])
   translationGroupId String?
+  machineTranslatedFrom String?
   isPublic           Boolean            @default(true)
   language           String             @default("en")
   publishedAt        DateTime?

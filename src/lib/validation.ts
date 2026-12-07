@@ -312,7 +312,7 @@ const blogTitleField = z.string().trim().min(1).max(BLOG_TITLE_MAX_LENGTH);
 // User-supplied blog slugs are permissive on purpose (any 1..100 chars):
 // the service normalizes them with deriveBlogSlug so "My Custom Slug!"
 // stores as "my-custom-slug" instead of failing validation.
-export const createBlogTranslationSchema = z.object({ language: z.enum(locales) });
+export const createBlogTranslationSchema = z.object({ language: z.enum(locales), autoTranslate: z.boolean().optional() });
 
 const blogSlugField = z.string().trim().min(1).max(BLOG_SLUG_MAX_LENGTH);
 const blogExcerptField = z.string().trim().max(BLOG_EXCERPT_MAX_LENGTH).optional();
@@ -350,6 +350,7 @@ export const updateBlogPostSchema = z.object({
   ),
   coverUrl: safeUrlField.nullish(),
   contentHtml: z.string().trim().max(BLOG_RAW_CONTENT_MAX_LENGTH).nullish(),
+  machineTranslatedFrom: z.enum(locales).optional(),
   isPublic: z.boolean().optional(),
   language: z.enum(locales).optional(),
   publishedAt: publishedAtNullableField,

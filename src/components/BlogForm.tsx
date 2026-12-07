@@ -18,6 +18,7 @@ import { Alert } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import ContentVisibilityControl from "@/components/ContentVisibilityControl";
+import GoogleTranslateAttribution from "@/components/GoogleTranslateAttribution";
 import { Switch } from "@/components/ui/switch";
 import { isApiErrorCode } from "@/lib/api-error";
 import { ERROR_BLOG_EDIT_CONFLICT, ERROR_TOO_MANY_REQUESTS } from "@/lib/error-messages";
@@ -29,9 +30,8 @@ import { useIdentity } from "@/components/IdentityProvider";
 import CategoryPicker from "@/components/CategoryPicker";
 import { BLOG_UPLOAD_FOLDER, MAX_MEDIA_ITEMS_PER_POST, BLOG_TITLE_MAX_LENGTH, BLOG_SLUG_MAX_LENGTH, BLOG_EXCERPT_MAX_LENGTH, MAX_IMAGE_SIZE_BYTES, maxUploadSizeForContentType, getImageAcceptString, deriveBlogSlug } from "@/lib/validation";
 import { localeNames, type Locale } from "@/i18n/routing";
-import { supportsBrowserTranslation, translateBlogDraft } from "@/lib/browser-translation";
 import { BYTES_PER_MB } from "@/lib/format";
-import type { BlogPost } from "@/types/blog";
+import type { BlogPost, BlogTranslationResult } from "@/types/blog";
 
 // Tiptap touches `document` at module load: client-only, code-split out of
 // the initial bundle.
@@ -50,7 +50,8 @@ export interface BlogFormProps extends ComposerFormState {
   initialPublishedAt?: string | null;
   initialCategories?: string[];
   initialLanguage?: string;
-  translationSourceLanguage?: string;
+  initialMachineTranslatedFrom?: string | null;
+  translation?: BlogTranslationResult;
   // `exit` tells the caller whether the author is done (Save & leave / Save):
   // edit callers keep the modal open on stay and close on leave.
   onSuccess: (post: BlogPost, exit: boolean) => void;
@@ -72,7 +73,8 @@ export default function BlogForm({
   initialPublishedAt = "",
   initialCategories = [],
   initialLanguage,
-  translationSourceLanguage,
+  initialMachineTranslatedFrom,
+  translation,
   onSuccess,
   onCancel,
   onDirtyChange,
@@ -89,15 +91,19 @@ export default function BlogForm({
   const t = useTranslations("BlogPage");
   const common = useTranslations("Common");
 
-  const [title, setTitle] = useState(initialTitle);
+  const translatedDraft = translation?.status === "translated" ? translation.draft : undefined;
+  const hasMachineTranslation = Boolean(translatedDraft || initialMachineTranslatedFrom);
+  const [title, setTitle] = useState(translatedDraft?.title ?? initialTitle);
   // URL slug: auto-derived from the title until the author customizes it.
   // Locked (disabled) by default; the appended button toggles editing.
-  const [slug, setSlug] = useState(initialSlug ?? "");
+  const [slug, setSlug] = useState(() =>
+    initialSlug || (translatedDraft ? deriveBlogSlug(translatedDraft.title) ?? "" : ""),
+  );
   const [slugCustomized, setSlugCustomized] = useState(!!(initialSlug && initialSlug.trim()));
   const [slugEnabled, setSlugEnabled] = useState(false);
-  const [excerpt, setExcerpt] = useState(initialExcerpt ?? "");
-  const [content, setContent] = useState(initialContent ?? "");
-  const [contentHtml, setContentHtml] = useState<string | undefined>(undefined);
+  const [excerpt, setExcerpt] = useState(translatedDraft?.excerpt ?? initialExcerpt ?? "");
+  const [content, setContent] = useState(translatedDraft?.content ?? initialContent ?? "");
+  const [contentHtml, setContentHtml] = useState<string>();
   const [expectedUpdatedAt, setExpectedUpdatedAt] = useState(initialUpdatedAt);
   const [draftImages, setDraftImages] = useState(() => new Map<string, File>());
   // The editor initializes once per mount: bump the key to clear it after
@@ -112,8 +118,6 @@ export default function BlogForm({
   const [publishedAt, setPublishedAt] = useState(
     initialPublishedAt ? toDateTimeLocalValue(initialPublishedAt) : toDateTimeLocalValue(new Date()),
   );
-  const [translating, setTranslating] = useState(false);
-  const [translationComplete, setTranslationComplete] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadingImages, setUploadingImages] = useState(false);
@@ -135,13 +139,13 @@ export default function BlogForm({
   // creating duplicates. The form stays filled so writing can continue.
   const [draftId, setDraftId] = useState<string | null>(null);
   // Unsaved-changes detection: the last saved (initially the initial props)
-  // field values. The initializer reads the state above so the snapshot
-  // matches exactly (no second `new Date()` that could straddle a minute).
+  // field values. Keep the untranslated text here so the generated
+  // translation counts as an unsaved edit.
   const [savedSnapshot, setSavedSnapshot] = useState<BlogDraftSnapshot>(() => ({
-    title,
-    slug,
-    excerpt,
-    content,
+    title: initialTitle,
+    slug: initialSlug ?? "",
+    excerpt: initialExcerpt ?? "",
+    content: initialContent ?? "",
     coverUrl,
     hasCoverFile: false,
     categories,
@@ -162,8 +166,6 @@ export default function BlogForm({
     publishInTimeline,
   };
   const isDirty = isBlogDraftDirty(currentSnapshot, savedSnapshot);
-  const canOfferTranslation = !!translationSourceLanguage && !translationComplete &&
-    title === initialTitle && excerpt === (initialExcerpt ?? "") && content === (initialContent ?? "");
 
   useEffect(() => {
     if (mode !== "edit" || !postId || !session) return;
@@ -188,7 +190,7 @@ export default function BlogForm({
     };
   }, [mode, postId, session]);
 
-  const busy = submitting || uploading || uploadingImages || translating;
+  const busy = submitting || uploading || uploadingImages;
   useEffect(() => { onSubmittingChange?.(busy); }, [busy, onSubmittingChange]);
 
   // Report dirtiness for host leave-guards (the edit modal confirm); fires
@@ -409,8 +411,8 @@ export default function BlogForm({
       let resolvedContent = hasContent || (isEditLike && contentHtml !== undefined) ? content : undefined;
       let resolvedHtml = resolvedContent ? contentHtml : undefined;
       const localUrls = getRichTextImageUrls(resolvedContent).filter((url) => draftImages.has(url));
-      if (resolvedContent && localUrls.length) {
-        setUploadingImages(true);
+      if (resolvedContent && (localUrls.length || (translatedDraft && resolvedHtml === undefined))) {
+        if (localUrls.length) setUploadingImages(true);
         try {
           const uploaded = new Map<string, { url: string; width?: number; height?: number }>();
           for (let offset = 0; offset < localUrls.length; offset += MAX_MEDIA_ITEMS_PER_POST) {
@@ -427,14 +429,15 @@ export default function BlogForm({
           const { resolveArticleImages } = await import("@/lib/resolve-article-images");
           ({ content: resolvedContent, contentHtml: resolvedHtml } = resolveArticleImages(resolvedContent, uploaded));
         } catch (error) {
-          localImageUploadError = true;
+          localImageUploadError = localUrls.length > 0;
           throw error;
         } finally {
-          setUploadingImages(false);
+          if (localUrls.length) setUploadingImages(false);
         }
       }
       const body: Record<string, unknown> = {
         ...(!isEditLike ? { id: createId } : { expectedUpdatedAt }),
+        ...(translation?.status === "translated" ? { machineTranslatedFrom: translation.sourceLanguage } : {}),
         title: title.trim(),
         // An empty slug omits the field so the server derives it from the
         // title; a filled one is normalized server-side (deriveBlogSlug).
@@ -559,25 +562,6 @@ export default function BlogForm({
     void persistArticle(mode === "edit" && isPublic);
   }
 
-  async function handleTranslate() {
-    if (!translationSourceLanguage || !canOfferTranslation) return;
-    setTranslating(true);
-    try {
-      const translated = await translateBlogDraft(translationSourceLanguage, language, { title, excerpt, content });
-      setTitle(translated.title);
-      if (!slugCustomized) setSlug(deriveBlogSlug(translated.title) ?? "");
-      setExcerpt(translated.excerpt);
-      setContent(translated.content);
-      setContentHtml(translated.contentHtml);
-      setEditorKey((key) => key + 1);
-      setTranslationComplete(true);
-    } catch {
-      toast.error(t("browserTranslationFailed"));
-    } finally {
-      setTranslating(false);
-    }
-  }
-
   function handleSaveAndLeave() {
     void persistArticle(true);
   }
@@ -595,15 +579,13 @@ export default function BlogForm({
     <form onSubmit={handleSubmit}>
       <fieldset disabled={busy || !isVerified} className="min-w-0 space-y-3">
       {mode === "create" && <ContentPublishingContext channel={postingChannel} />}
-      {(translationSourceLanguage || language !== locale) && (
+      {(translation || hasMachineTranslation || language !== locale) && (
         <div className="space-y-2 text-sm text-muted-foreground">
           <p>{t("translationDraftLanguage", { language: localeNames[language as Locale] ?? language })}</p>
-          {canOfferTranslation && supportsBrowserTranslation() && (
-            <Button type="button" variant="outline" onClick={handleTranslate}>
-              {t(translating ? "browserTranslating" : "browserTranslate")}
-            </Button>
-          )}
-          {translationComplete && <p role="status">{t("browserTranslationReview")}</p>}
+          {translatedDraft && <p role="status">{t("automaticTranslationReview")}</p>}
+          {hasMachineTranslation && <GoogleTranslateAttribution />}
+          {translation?.status === "unavailable" && <p role="status">{t("automaticTranslationUnavailable")}</p>}
+          {translation?.status === "failed" && <p role="status">{t("automaticTranslationFailed")}</p>}
         </div>
       )}
       {mode === "edit" && !isVerified ? (

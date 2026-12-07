@@ -1,4 +1,9 @@
 import { extractPlainText } from "@/lib/rich-text";
+import type { BlogPost } from "@/types/blog";
+
+export function getBlogTextLanguage({ language, machineTranslatedFrom }: Pick<BlogPost, "language" | "machineTranslatedFrom">): string {
+  return machineTranslatedFrom ? `${language}-x-mtfrom-${machineTranslatedFrom}` : language;
+}
 
 /**
  * Format a Date/ISO string for <input type="datetime-local"> (local time,

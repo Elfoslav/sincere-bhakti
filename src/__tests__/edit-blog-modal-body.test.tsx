@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-vi.mock("next-auth/react", () => ({
-  useSession: vi.fn(() => ({
+vi.mock("next-auth/react", () => {
+  const session = {
     data: { user: { id: "user-1", emailVerifiedAt: "2026-01-01T00:00:00.000Z" } },
     status: "authenticated",
-  })),
-  signOut: vi.fn(),
-}));
+  };
+  return { useSession: vi.fn(() => session), signOut: vi.fn() };
+});
 
 vi.mock("@/components/IdentityProvider", () => ({
   useIdentity: vi.fn(() => ({ activeChannelId: "channel-1" })),
@@ -71,6 +71,7 @@ vi.mock("@/components/BlogEditor", () => ({
 vi.spyOn(console, "error").mockImplementation(() => {});
 
 import EditBlogModal from "@/components/EditBlogModal";
+import { legacyTextToDocJson } from "@/lib/rich-text";
 import type { BlogPost } from "@/types/blog";
 
 const FULL_BODY = JSON.stringify({
@@ -147,6 +148,40 @@ describe("EditBlogModal article body", () => {
 
     await screen.findByRole("alert");
     expect(screen.queryByLabelText("mock-editor")).not.toBeInTheDocument();
+  });
+
+  it("shows attribution when reopening a saved translation in the editor", async () => {
+    const post = makePost({ language: "en", machineTranslatedFrom: "cs" });
+    render(<EditBlogModal post={post} open onOpenChange={() => {}} onSuccess={() => {}} />);
+
+    expect(await screen.findByRole("img", { name: "googleTranslateAttribution" })).toBeVisible();
+    expect(screen.queryByText("automaticTranslationReview")).not.toBeInTheDocument();
+  });
+
+  it("opens with Google Translate text and saves the HTML and attribution with the draft", async () => {
+    const post = makePost({ language: "cs", isPublic: false, slug: null });
+    const content = legacyTextToDocJson("Přeložený text");
+    render(<EditBlogModal post={post} open onOpenChange={() => {}} onSuccess={() => {}}
+      translation={{
+        status: "translated",
+        sourceLanguage: "en",
+        draft: { title: "Přeložený článek", excerpt: "", content },
+      }} />);
+
+    expect(await screen.findByLabelText("mock-editor")).toHaveValue(content);
+    expect(screen.getByPlaceholderText("titlePlaceholder")).toHaveValue("Přeložený článek");
+    expect(screen.getByRole("img", { name: "googleTranslateAttribution" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "saveAndStay" }));
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/blog-posts/blog-1", expect.objectContaining({ method: "PATCH" })), { timeout: 10_000 });
+    const options = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === "PATCH")?.[1];
+    expect(JSON.parse(String(options?.body))).toMatchObject({
+      title: "Přeložený článek",
+      content,
+      contentHtml: "<p>Přeložený text</p>",
+      machineTranslatedFrom: "en",
+      isPublic: false,
+    });
   });
 });
 

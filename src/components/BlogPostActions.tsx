@@ -11,7 +11,7 @@ import { copyTextToClipboard } from "@/lib/clipboard";
 import BlogTranslationDialog from "@/components/BlogTranslationDialog";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import type { BlogPost } from "@/types/blog";
+import type { BlogPost, OpenBlogTranslation } from "@/types/blog";
 
 /**
  * Edit/delete/copy-link buttons for a blog article, with the delete
@@ -32,7 +32,7 @@ export default function BlogPostActions({
   manageableChannelIds?: string[];
   onDelete?: (id: string) => void;
   onEdit?: (postId: string) => void;
-  onOpenTranslation?: (draft: BlogPost, sourceLanguage?: string) => void;
+  onOpenTranslation?: OpenBlogTranslation;
 }) {
   const locale = useLocale();
   const t = useTranslations("BlogPage");

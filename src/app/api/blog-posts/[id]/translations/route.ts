@@ -6,6 +6,7 @@ import { ERROR_BLOG_ID_COLLISION, ERROR_BLOG_TRANSLATION_LANGUAGE, ERROR_SERVER_
 import { parseBody } from "@/lib/parse-body";
 import { RATE_LIMIT_PREFIX, RATE_LIMITS } from "@/lib/rate-limit";
 import { createBlogTranslation } from "@/lib/services/blog";
+import { generateBlogTranslation } from "@/lib/services/blog-translation";
 import { createBlogTranslationSchema, entityIdField } from "@/lib/validation";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -19,7 +20,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (parsed.response) return parsed.response;
 
     const { post, created, sourceLanguage } = await createBlogTranslation(id.data, authResult.session.user.id, parsed.data.language);
-    return NextResponse.json({ post, sourceLanguage }, { status: created ? HTTP_CREATED : HTTP_OK });
+    const translation = parsed.data.autoTranslate && sourceLanguage
+      ? await generateBlogTranslation(sourceLanguage, post)
+      : undefined;
+    return NextResponse.json({ post, sourceLanguage, translation }, { status: created ? HTTP_CREATED : HTTP_OK });
   } catch (error) {
     return mutationErrorResponse(error, { empty: ERROR_BLOG_TRANSLATION_LANGUAGE, conflict: ERROR_BLOG_ID_COLLISION })
       ?? serverError("POST /api/blog-posts/[id]/translations", error, ERROR_SERVER_ERROR);

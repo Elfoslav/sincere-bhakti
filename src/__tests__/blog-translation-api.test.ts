@@ -7,22 +7,24 @@ vi.mock("@/lib/rate-limit", async (importOriginal) => ({
   checkRateLimit: vi.fn(),
 }));
 vi.mock("@/lib/services/blog", () => ({ createBlogTranslation: vi.fn() }));
+vi.mock("@/lib/services/blog-translation", () => ({ generateBlogTranslation: vi.fn() }));
 vi.spyOn(console, "error").mockImplementation(() => {});
 
 import { POST } from "@/app/api/blog-posts/[id]/translations/route";
 import { auth } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { createBlogTranslation } from "@/lib/services/blog";
+import { generateBlogTranslation } from "@/lib/services/blog-translation";
 import { NotFoundError } from "@/lib/services/errors";
 
 const url = "http://localhost:3000/api/blog-posts/english/translations";
 const params = { params: Promise.resolve({ id: "english" }) };
 
-function request(language = "hi", origin = "http://localhost:3000") {
+function request(language = "hi", origin = "http://localhost:3000", autoTranslate?: boolean) {
   return new NextRequest(url, {
     method: "POST",
     headers: { origin, host: "localhost:3000" },
-    body: JSON.stringify({ language }),
+    body: JSON.stringify({ language, autoTranslate }),
   });
 }
 
@@ -45,6 +47,22 @@ it("creates a Hindi draft and returns 200 when opening it again", async () => {
   expect(reopened.status).toBe(200);
   expect(await reopened.json()).toEqual({ post, sourceLanguage: "en" });
   expect(createBlogTranslation).toHaveBeenCalledWith("english", "owner", "hi");
+  expect(generateBlogTranslation).not.toHaveBeenCalled();
+});
+
+it("requests server translation only when the author opens an untouched draft", async () => {
+  const post = { id: "hindi", language: "hi", isPublic: false };
+  const translation = { status: "translated" as const, sourceLanguage: "en", draft: { title: "शीर्षक", excerpt: "", content: "" } };
+  vi.mocked(createBlogTranslation)
+    .mockResolvedValueOnce({ post, created: true, sourceLanguage: "en" } as never)
+    .mockResolvedValueOnce({ post, created: false, sourceLanguage: null } as never);
+  vi.mocked(generateBlogTranslation).mockResolvedValueOnce(translation);
+
+  const first = await POST(request("hi", undefined, true), params);
+  expect(await first.json()).toEqual({ post, sourceLanguage: "en", translation });
+  const reopened = await POST(request("hi", undefined, true), params);
+  expect(await reopened.json()).toEqual({ post, sourceLanguage: null });
+  expect(generateBlogTranslation).toHaveBeenCalledExactlyOnceWith("en", post);
 });
 
 it("rejects unknown languages and cross-origin writes", async () => {

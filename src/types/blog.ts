@@ -13,6 +13,7 @@ export interface BlogPost {
   coverUrl: string | null;
   isPublic: boolean;
   language: string;
+  machineTranslatedFrom?: string | null;
   publishedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -34,4 +35,17 @@ export interface BlogTranslationLink {
 export interface BlogTranslationResponse {
   post: BlogPost;
   sourceLanguage: string | null;
+  translation?: BlogTranslationResult;
 }
+
+export interface BlogDraftTranslation {
+  title: string;
+  excerpt: string;
+  content: string;
+}
+
+export type BlogTranslationResult =
+  | { status: "translated"; draft: BlogDraftTranslation; sourceLanguage: string }
+  | { status: "unavailable" | "failed" };
+
+export type OpenBlogTranslation = (draft: BlogPost, translation?: BlogTranslationResult) => void;

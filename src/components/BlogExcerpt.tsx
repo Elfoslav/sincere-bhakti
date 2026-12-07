@@ -18,11 +18,13 @@ export default function BlogExcerpt({
   post,
   className,
   clampClassName,
+  lang,
   plain = false,
 }: {
   post: Pick<BlogPost, "excerpt" | "content" | "contentHtml">;
   className?: string;
   clampClassName?: string;
+  lang?: string;
   plain?: boolean;
 }) {
   const html = useMemo(
@@ -32,19 +34,20 @@ export default function BlogExcerpt({
   const fallback = useMemo(() => previewRichText(post.content, plain ? BLOG_EXCERPT_MAX_LENGTH : undefined), [post.content, plain]);
 
   if (post.excerpt) {
-    return <p className={cn(className, clampClassName)}>{post.excerpt}</p>;
+    return <p className={cn(className, clampClassName)} lang={lang}>{post.excerpt}</p>;
   }
-  if (plain && fallback) return <p className={cn(className, clampClassName)}>{fallback}</p>;
+  if (plain && fallback) return <p className={cn(className, clampClassName)} lang={lang}>{fallback}</p>;
   if (html) {
     return (
       <div
         className={cn("rich-text rich-text-excerpt", className, clampClassName)}
+        lang={lang}
         dangerouslySetInnerHTML={{ __html: html }}
       />
     );
   }
   if (fallback) {
-    return <p className={cn(className, clampClassName)}>{fallback}</p>;
+    return <p className={cn(className, clampClassName)} lang={lang}>{fallback}</p>;
   }
   return null;
 }

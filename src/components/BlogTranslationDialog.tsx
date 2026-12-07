@@ -7,11 +7,11 @@ import { localeNames, locales, type Locale } from "@/i18n/routing";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTrigger } from "@/components/ui/dialog";
 import { inputClassName } from "@/components/ui/input";
-import type { BlogPost, BlogTranslationResponse } from "@/types/blog";
+import type { BlogPost, BlogTranslationResponse, OpenBlogTranslation } from "@/types/blog";
 
 export default function BlogTranslationDialog({ post, onOpenTranslation }: {
   post: BlogPost;
-  onOpenTranslation: (draft: BlogPost, sourceLanguage?: string) => void;
+  onOpenTranslation: OpenBlogTranslation;
 }) {
   const t = useTranslations("BlogPage");
   const options = locales.filter((locale) => locale !== post.language);
@@ -28,12 +28,12 @@ export default function BlogTranslationDialog({ post, onOpenTranslation }: {
       const response = await fetch(`/api/blog-posts/${post.id}/translations`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ language }),
+        body: JSON.stringify({ language, autoTranslate: true }),
       });
       if (!response.ok) throw new Error();
-      const { post: draft, sourceLanguage }: BlogTranslationResponse = await response.json();
+      const { post: draft, translation }: BlogTranslationResponse = await response.json();
       setOpen(false);
-      onOpenTranslation(draft, sourceLanguage ?? undefined);
+      onOpenTranslation(draft, translation);
     } catch {
       setFailed(true);
     } finally {
@@ -56,6 +56,10 @@ export default function BlogTranslationDialog({ post, onOpenTranslation }: {
       <DialogContent>
         <DialogHeader text={t("createTranslation")} subheading={t("translationDraftDescription")} />
         <form onSubmit={handleCreate} className="space-y-4">
+          <p className="text-sm text-muted-foreground">{t("automaticTranslationDescription")}</p>
+          <a href="https://docs.cloud.google.com/translate/attribution#disclaimer" className="text-sm underline underline-offset-4">
+            {t("automaticTranslationDisclaimer")}
+          </a>
           <label className="block space-y-2">
             <span>{t("translationLanguage")}</span>
             <select className={inputClassName} value={language} onChange={(event) => setLanguage(event.target.value as Locale)} disabled={busy}>

@@ -112,6 +112,20 @@ describe("PATCH /api/blog-posts/[id]", () => {
       expect.objectContaining({ title: "New", isPublic: false }),
     );
   });
+
+  it("passes the original language when saving a machine-translated article", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: "user-1" } } as never);
+    vi.mocked(updateBlogPost).mockResolvedValue({ ...mockBlog, machineTranslatedFrom: "en" } as never);
+
+    const res = await PATCH(mockRequest({ title: "Přeložený článek", machineTranslatedFrom: "en" }), {
+      params: Promise.resolve({ id: "blog-1" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(updateBlogPost).toHaveBeenCalledWith("blog-1", "user-1", {
+      title: "Přeložený článek", machineTranslatedFrom: "en",
+    });
+  });
 });
 
 it("returns a conflict code when another edit changes the saved media", async () => {

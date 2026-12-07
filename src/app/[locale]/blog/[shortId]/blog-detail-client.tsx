@@ -7,7 +7,7 @@ import { localeNames, type Locale } from "@/i18n/routing";
 import { Link, useRouter } from "@/i18n/navigation";
 import MediaLightbox from "@/components/ui/MediaLightbox";
 import BlogAnalytics from "@/components/BlogAnalytics";
-import { isBlogPubliclyVisible } from "@/lib/blog";
+import { estimateReadingMinutes, formatBlogDate, getBlogTextLanguage, isBlogPubliclyVisible } from "@/lib/blog";
 import BlogLayout from "@/components/BlogLayout";
 import BlogPostActions from "@/components/BlogPostActions";
 import CategoryChips from "@/components/CategoryChips";
@@ -15,13 +15,13 @@ import EditBlogModal from "@/components/EditBlogModal";
 import ChannelAvatar from "@/components/ChannelAvatar";
 import OrnamentDivider from "@/components/OrnamentDivider";
 import ReadingProgress from "@/components/ReadingProgress";
+import GoogleTranslateAttribution from "@/components/GoogleTranslateAttribution";
 import ArticleRecommendations from "@/components/ArticleRecommendations";
 import { LoadableMedia } from "@/components/ui/loadable-media";
 import { useIdentity } from "@/components/IdentityProvider";
 import { persistExplicitLocale } from "@/lib/locale-choice";
 import { getBlogUrl } from "@/lib/blog-url";
-import { estimateReadingMinutes, formatBlogDate } from "@/lib/blog";
-import type { BlogPost, BlogRecommendations, BlogTranslationLink } from "@/types/blog";
+import type { BlogPost, BlogRecommendations, BlogTranslationLink, BlogTranslationResult } from "@/types/blog";
 
 export default function BlogDetailClient({
   post: initialPost,
@@ -43,8 +43,7 @@ export default function BlogDetailClient({
   const [coverOpen, setCoverOpen] = useState(false);
   const homeT = useTranslations("HomePage");
   const [editedPost, setEditedPost] = useState<BlogPost | null>(null);
-  const [editingPost, setEditingPost] = useState<BlogPost | null>(null);
-  const [translationSourceLanguage, setTranslationSourceLanguage] = useState<string>();
+  const [editing, setEditing] = useState<{ post: BlogPost; translation?: BlogTranslationResult } | null>(null);
 
   const displayedPost =
     editedPost && initialPost && editedPost.id === initialPost.id
@@ -70,7 +69,7 @@ export default function BlogDetailClient({
       router.push(getBlogUrl(updatedPost.shortId, updatedPost.slug), { locale: updatedPost.language as Locale });
     }
     // Save & stay refreshes the page behind the still-open modal.
-    if (exit) setEditingPost(null);
+    if (exit) setEditing(null);
   }, [editedPost, initialPost, router]);
   const manageableChannelIds = useMemo(() => identities.map((identity) => identity.id), [identities]);
 
@@ -90,6 +89,7 @@ export default function BlogDetailClient({
   const isScheduled = displayedPost.publishedAt ? new Date(displayedPost.publishedAt) > new Date() : false;
 
   const readingMinutes = estimateReadingMinutes(html);
+  const textLanguage = getBlogTextLanguage(displayedPost);
   const otherLanguages = translations.filter((version) => version.language !== displayedPost.language);
 
   return (
@@ -99,8 +99,9 @@ export default function BlogDetailClient({
       <article className="blog-reading-article" lang={displayedPost.language}>
         <header className="blog-article-header">
           <CategoryChips categories={displayedPost.categories} onSelect={(category) => router.push(`/blog/category/${category.slug}`)} className="article-row-categories" />
-          <h1 className="font-heading blog-article-title">{displayedPost.title}</h1>
-          {displayedPost.excerpt && <p className="blog-article-dek font-heading">{displayedPost.excerpt}</p>}
+          <h1 className="font-heading blog-article-title" lang={textLanguage}>{displayedPost.title}</h1>
+          {displayedPost.excerpt && <p className="blog-article-dek font-heading" lang={textLanguage}>{displayedPost.excerpt}</p>}
+          {displayedPost.machineTranslatedFrom && <GoogleTranslateAttribution />}
           <div className="blog-article-byline">
             <Link href={`/blog/channel/${displayedPost.channel.slug}`} className="blog-article-author">
               <ChannelAvatar name={displayedPost.channel.name} avatarUrl={displayedPost.channel.avatarUrl} size="sm" ariaHidden />
@@ -124,13 +125,9 @@ export default function BlogDetailClient({
               currentUserId={session?.user?.id}
               manageableChannelIds={manageableChannelIds}
               onDelete={handleDelete}
-              onEdit={() => {
-                setTranslationSourceLanguage(undefined);
-                setEditingPost(displayedPost);
-              }}
-              onOpenTranslation={session?.user?.emailVerifiedAt ? (draft, sourceLanguage) => {
-                setTranslationSourceLanguage(sourceLanguage);
-                setEditingPost(draft);
+              onEdit={() => setEditing({ post: displayedPost })}
+              onOpenTranslation={session?.user?.emailVerifiedAt ? (post, translation) => {
+                setEditing({ post, translation });
               } : undefined}
             />
           </div>
@@ -160,6 +157,7 @@ export default function BlogDetailClient({
         {html ? (
           <div
             className="rich-text rich-text-article blog-article-body text-lg"
+            lang={textLanguage}
             dangerouslySetInnerHTML={{ __html: html }}
           />
         ) : null}
@@ -191,10 +189,10 @@ export default function BlogDetailClient({
         />
       )}
       <EditBlogModal
-        post={editingPost}
-        translationSourceLanguage={translationSourceLanguage}
-        open={editingPost !== null}
-        onOpenChange={(open) => { if (!open) setEditingPost(null); }}
+        post={editing?.post ?? null}
+        translation={editing?.translation}
+        open={editing !== null}
+        onOpenChange={(open) => { if (!open) setEditing(null); }}
         onSuccess={handleEditSuccess}
       />
     </BlogLayout>

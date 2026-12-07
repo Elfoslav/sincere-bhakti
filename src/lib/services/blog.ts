@@ -46,6 +46,7 @@ export interface BlogPostResponse {
   isPublic: boolean;
   language: string;
   translationGroupId?: string | null;
+  machineTranslatedFrom?: string | null;
   publishedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -98,6 +99,7 @@ export interface UpdateBlogPostData {
   content?: string | null;
   coverUrl?: string | null;
   contentHtml?: string | null;
+  machineTranslatedFrom?: Locale;
   isPublic?: boolean;
   language?: string;
   publishedAt?: Date | null;
@@ -208,6 +210,7 @@ export async function getBlogPosts(
       coverUrl: true,
       isPublic: true,
       language: true,
+      machineTranslatedFrom: true,
       publishedAt: true,
       createdAt: true,
       updatedAt: true,
@@ -563,6 +566,9 @@ export async function updateBlogPost(
   }
 
   const postData: Prisma.BlogPostUpdateManyMutationInput = {};
+  if (existing.translationGroupId && data.machineTranslatedFrom && data.machineTranslatedFrom !== existing.language) {
+    postData.machineTranslatedFrom = data.machineTranslatedFrom;
+  }
   if (data.slug !== undefined) {
     if (data.slug === null) {
       postData.slug = null;

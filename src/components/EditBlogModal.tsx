@@ -4,18 +4,18 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import ContentComposer from "@/components/ContentComposer";
 import BlogForm from "@/components/BlogForm";
-import type { BlogPost } from "@/types/blog";
+import type { BlogPost, BlogTranslationResult } from "@/types/blog";
 
 export default function EditBlogModal({
   post,
   open,
   onOpenChange,
   onSuccess,
-  translationSourceLanguage,
+  translation,
 }: {
   post: BlogPost | null;
   open: boolean;
-  translationSourceLanguage?: string;
+  translation?: BlogTranslationResult;
   onOpenChange: (open: boolean) => void;
   // `exit` mirrors BlogForm: parents refresh lists on every save but dismiss
   // the modal (null the editing post) only on leave — otherwise Save & stay
@@ -59,7 +59,7 @@ export default function EditBlogModal({
     <ContentComposer open={open} onOpenChange={onOpenChange} title={t("editTitle")} wide>
       {({ complete, requestClose, formState }) => ready ? (
         <BlogForm key={displayPost.id} mode="edit" postId={displayPost.id}
-          initialLanguage={displayPost.language} translationSourceLanguage={translationSourceLanguage}
+          initialLanguage={displayPost.language} initialMachineTranslatedFrom={displayPost.machineTranslatedFrom} translation={translation}
           initialTitle={displayPost.title} initialSlug={displayPost.slug} initialExcerpt={displayPost.excerpt}
           initialContent={displayPost.content} initialCoverUrl={displayPost.coverUrl} initialIsPublic={displayPost.isPublic}
           initialUpdatedAt={displayPost.updatedAt} initialPublishedAt={displayPost.publishedAt} initialCategories={displayPost.categories.map((c) => c.name)}

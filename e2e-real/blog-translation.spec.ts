@@ -1,10 +1,67 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { DeleteObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import sharp from "sharp";
 import messages from "../messages/en.json";
+import czechMessages from "../messages/cs.json";
 import { getBlogUrl } from "../src/lib/blog-url";
 import { generateShortId } from "../src/lib/id";
+import { legacyTextToDocJson } from "../src/lib/rich-text";
+import type { BlogDraftTranslation, BlogTranslationResponse } from "../src/types/blog";
 import { cleanupUsersByEmail, createUserWithChannel, loginViaUi, prisma, uniqueE2EEmail } from "./helpers";
+
+async function mockAutomaticTranslation(page: Page, draft: BlogDraftTranslation) {
+  await page.route("**/api/blog-posts/*/translations", async (route) => {
+    const request = route.request().postDataJSON();
+    if (!request.autoTranslate) return route.continue();
+    // Keep the real draft creation and database writes while simulating the
+    // Google result without credentials or paid requests.
+    const response = await route.fetch({ postData: JSON.stringify({ language: request.language }) });
+    const body: BlogTranslationResponse = await response.json();
+    const translation = body.sourceLanguage ? { status: "translated", draft, sourceLanguage: body.sourceLanguage } : undefined;
+    await route.fulfill({ response, json: { ...body, translation } });
+  });
+}
+
+test("opens a private draft with automatically translated text ready to review and save", async ({ page }) => {
+  const email = uniqueE2EEmail("auto-translate");
+  const title = `Translation source ${Date.now()}`;
+  try {
+    const { channel } = await createUserWithChannel({ name: title, email, verified: true });
+    const source = await prisma.blogPost.create({ data: {
+      shortId: generateShortId(), channelId: channel.id, title, content: "Original text", isPublic: true,
+    } });
+    await mockAutomaticTranslation(page, {
+      title: "Cesta oddanosti",
+      excerpt: "",
+      content: legacyTextToDocJson("Původní text"),
+    });
+    await loginViaUi(page, email);
+    await page.goto(getBlogUrl(source.shortId));
+    await page.getByRole("button", { name: messages.BlogPage.createTranslation }).click();
+    const translation = page.getByRole("dialog", { name: messages.BlogPage.createTranslation });
+    await translation.getByRole("combobox").selectOption("cs");
+    await translation.getByRole("button", { name: messages.BlogPage.openTranslationDraft }).click();
+
+    const editor = page.getByRole("dialog").filter({ has: page.getByPlaceholder(messages.BlogPage.titlePlaceholder) });
+    await expect(editor.getByPlaceholder(messages.BlogPage.titlePlaceholder)).toHaveValue("Cesta oddanosti");
+    await expect(editor.locator(".tiptap p")).toHaveText("Původní text");
+    await expect(editor.getByText(messages.BlogPage.automaticTranslationReview)).toBeVisible();
+    const draft = await prisma.blogPost.findFirstOrThrow({ where: { channelId: channel.id, language: "cs" } });
+    expect(draft.title).toBe(title);
+    expect(draft.isPublic).toBe(false);
+
+    await editor.getByRole("button", { name: messages.BlogPage.saveAndLeave }).click();
+    await expect(page).toHaveURL(new RegExp(`/cs/blog/${draft.shortId}`), { timeout: 45_000 });
+    await expect(page.getByRole("heading", { name: "Cesta oddanosti" })).toHaveAttribute("lang", "cs-x-mtfrom-en");
+    await expect(page.getByRole("img", { name: czechMessages.BlogPage.googleTranslateAttribution })).toBeVisible();
+    const saved = await prisma.blogPost.findUniqueOrThrow({ where: { id: draft.id } });
+    expect(saved.isPublic).toBe(false);
+    expect(saved.machineTranslatedFrom).toBe("en");
+    expect(saved.contentHtml).toContain("Původní text");
+  } finally {
+    await cleanupUsersByEmail([email]);
+  }
+});
 
 test("creates a Hindi draft using the original R2 images and retains them until its final reference is removed", async ({ page, browser }) => {
   test.skip(process.env.PLAYWRIGHT_ARTICLE_R2 !== "1", "Requires the development R2 bucket.");
@@ -41,17 +98,10 @@ test("creates a Hindi draft using the original R2 images and retains them until 
     } });
     expect(original.imageUrls).toEqual(expect.arrayContaining([coverUrl, inlineUrl]));
 
-    // Exercise the editor integration independently of browser model downloads.
-    await page.addInitScript(() => {
-      Object.defineProperty(globalThis, "Translator", {
-        configurable: true,
-        value: {
-          create: async () => ({
-            translate: async (text: string) => text === "Original text" ? "मूल पाठ" : "भक्ति का मार्ग",
-            destroy: () => {},
-          }),
-        },
-      });
+    await mockAutomaticTranslation(page, {
+      title: "भक्ति का मार्ग",
+      excerpt: "",
+      content: content.replace("Original text", "मूल पाठ"),
     });
     await loginViaUi(page, email);
     const originalPath = getBlogUrl(shortId);
@@ -82,12 +132,6 @@ test("creates a Hindi draft using the original R2 images and retains them until 
     }, original.id);
     expect(existing).toEqual({ id: draft.id, sourceLanguage: "en", status: 200 });
 
-    await editor.getByRole("button", { name: messages.ContentComposer.close }).click();
-    await expect(editor).toBeHidden();
-    await page.getByRole("button", { name: messages.BlogPage.createTranslation }).click();
-    await translation.getByRole("combobox").selectOption("hi");
-    await translation.getByRole("button", { name: messages.BlogPage.openTranslationDraft }).click();
-    await editor.getByRole("button", { name: messages.BlogPage.browserTranslate }).click();
     await expect(editor.getByPlaceholder(messages.BlogPage.titlePlaceholder)).toHaveValue("भक्ति का मार्ग");
     await expect(editor.locator(".tiptap p")).toHaveText("मूल पाठ");
     await editor.locator(".tiptap img").click();
