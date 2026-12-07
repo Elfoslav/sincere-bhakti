@@ -50,7 +50,9 @@ const ArticleImage = Node.create({
     };
   },
   renderHTML({ HTMLAttributes }) {
-    if (typeof HTMLAttributes.src !== "string" || !isSafeHttpUrl(HTMLAttributes.src)) return ["p"];
+    const src = HTMLAttributes.src;
+    // Object URLs are local previews. The server accepts storage URLs only.
+    if (typeof src !== "string" || (!isSafeHttpUrl(src) && !src.startsWith("blob:"))) return ["p"];
     return ["img", { ...HTMLAttributes, loading: "lazy", decoding: "async" }];
   },
 });

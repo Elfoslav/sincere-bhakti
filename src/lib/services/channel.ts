@@ -468,8 +468,12 @@ export async function resolveSlugRedirect(oldSlug: string, language?: string): P
   return translations[0]?.slug ?? null;
 }
 
-export async function isChannelEditor(channelId: string, userId: string): Promise<boolean> {
-  const editor = await prisma.channelEditor.findUnique({
+export async function isChannelEditor(
+  channelId: string,
+  userId: string,
+  client: Pick<Prisma.TransactionClient, "channelEditor"> = prisma,
+): Promise<boolean> {
+  const editor = await client.channelEditor.findUnique({
     where: { channelId_userId: { channelId, userId } },
     select: { role: true },
   });

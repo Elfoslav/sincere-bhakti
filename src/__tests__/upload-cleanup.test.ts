@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    $queryRaw: vi.fn().mockResolvedValue([]),
     media: {
       findMany: vi.fn(),
     },
@@ -11,6 +12,9 @@ vi.mock("@/lib/prisma", () => ({
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
   },
+}));
+vi.mock("@/lib/services/media-refs", () => ({
+  filterOrphanedMediaUrls: vi.fn(async (urls: string[]) => urls),
 }));
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/csrf", () => ({
@@ -40,7 +44,7 @@ describe("POST /api/upload/cleanup", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.R2_PUBLIC_URL = "https://pub.r2.dev";
-    vi.mocked(prisma.pendingUpload.findMany).mockResolvedValue([]);
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([]);
     vi.mocked(extractKey).mockImplementation((url: string) => {
       const prefix = "https://pub.r2.dev/";
       return url.startsWith(prefix) ? url.slice(prefix.length) : null;
@@ -89,7 +93,7 @@ describe("POST /api/upload/cleanup", () => {
   it("deletes an orphaned URL the caller owns via a PendingUpload record", async () => {
     vi.mocked(auth).mockResolvedValue({ user: { id: "user-1" } } as any);
     vi.mocked(prisma.media.findMany).mockResolvedValue([]);
-    vi.mocked(prisma.pendingUpload.findMany).mockResolvedValue([{ key: "posts/post-1/orphan.jpg" }] as any);
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ key: "posts/post-1/orphan.jpg" }] as any);
 
     const res = await POST(
       mockRequest({ urls: ["https://pub.r2.dev/posts/post-1/orphan.jpg"] }),
@@ -100,15 +104,15 @@ describe("POST /api/upload/cleanup", () => {
     expect(json.success).toBe(true);
     expect(deleteMediaFiles).toHaveBeenCalledWith(["https://pub.r2.dev/posts/post-1/orphan.jpg"]);
     // Ownership query is scoped to the caller.
-    expect(prisma.pendingUpload.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ userId: "user-1" }) }),
+    expect(prisma.$queryRaw).toHaveBeenCalledWith(
+      expect.anything(), "user-1", expect.objectContaining({ values: ["posts/post-1/orphan.jpg"] }),
     );
   });
 
   it("does NOT delete an orphan URL with no owning PendingUpload record (deny by default)", async () => {
     vi.mocked(auth).mockResolvedValue({ user: { id: "user-1" } } as any);
     vi.mocked(prisma.media.findMany).mockResolvedValue([]);
-    vi.mocked(prisma.pendingUpload.findMany).mockResolvedValue([]); // no record owned by caller
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([]); // no record owned by caller
 
     const res = await POST(
       mockRequest({ urls: ["https://pub.r2.dev/posts/other/legacy.jpg"] }),
@@ -141,7 +145,7 @@ describe("POST /api/upload/cleanup", () => {
     vi.mocked(prisma.media.findMany).mockResolvedValue([
       { id: "media-3", url: "https://pub.r2.dev/posts/post-1/attached.jpg", type: "image", position: 0, width: null, height: null, createdAt: new Date(), postId: "post-1", userId: "user-1" },
     ]);
-    vi.mocked(prisma.pendingUpload.findMany).mockResolvedValue([{ key: "posts/post-1/orphan.jpg" }] as any);
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([{ key: "posts/post-1/orphan.jpg" }] as any);
 
     const res = await POST(
       mockRequest({

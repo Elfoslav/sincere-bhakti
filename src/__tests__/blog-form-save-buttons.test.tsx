@@ -95,6 +95,7 @@ function renderEditPrivate(onSuccess: (...args: any[]) => void) {
       initialSlug="my-article"
       initialExcerpt="Summary"
       initialIsPublic={false}
+      initialUpdatedAt="2026-01-01T00:00:00.000Z"
       onSuccess={onSuccess}
       onCancel={() => {}}
     />,
@@ -134,6 +135,22 @@ describe("BlogForm private save buttons", () => {
     fireEvent.click(screen.getByRole("button", { name: "saveAndStay" }));
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(blog, false));
+  });
+
+  it("sends the loaded revision and advances it after Save & stay", async () => {
+    const onSuccess = vi.fn();
+    renderEditPrivate(onSuccess);
+    const save = screen.getByRole("button", { name: "saveAndStay" });
+
+    fireEvent.click(save);
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    fireEvent.click(save);
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(2));
+
+    const revisions = vi.mocked(fetch).mock.calls
+      .filter(([, init]) => init?.method === "PATCH")
+      .map(([, init]) => JSON.parse(init!.body as string).expectedUpdatedAt);
+    expect(revisions).toEqual(["2026-01-01T00:00:00.000Z", blog.updatedAt]);
   });
 
   it("reports leave (exit=true) on Save & leave in edit", async () => {

@@ -41,14 +41,14 @@ export default function BlogEditor({
   onChange,
   editable = true,
   uploadingImages = false,
-  onUploadImages,
+  onSelectImages,
 }: {
   editable?: boolean;
   initialContent?: string | null;
   placeholder?: string;
   onChange: (change: BlogEditorChange) => void;
   uploadingImages?: boolean;
-  onUploadImages?: (files: File[]) => Promise<{ url: string; width?: number; height?: number }[]>;
+  onSelectImages?: (files: File[]) => { url: string; width?: number; height?: number }[];
 }) {
   const t = useTranslations("BlogPage");
 
@@ -148,13 +148,13 @@ export default function BlogEditor({
     setLinkOpen(false);
   }
 
-  async function insertImages(event: React.ChangeEvent<HTMLInputElement>) {
+  function insertImages(event: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
-    if (!editor || !editable || !onUploadImages || files.length === 0) return;
+    if (!editor || !editable || !onSelectImages || files.length === 0) return;
     const position = imagePosition.current ?? editor.state.selection.to;
     imagePosition.current = null;
-    const images = await onUploadImages(files);
+    const images = onSelectImages(files);
     if (!images.length || editor.isDestroyed) return;
     editor.chain().focus().insertContentAt(position, images.map(({ url, width, height }) => ({
       type: "image",
@@ -226,7 +226,7 @@ export default function BlogEditor({
         {tool(editor.isActive("blockquote"), t("formatQuote"), <Quote className="size-4" />, () =>
           editor.chain().focus().toggleBlockquote().run(),
         )}
-        {onUploadImages && (
+        {onSelectImages && (
           <>
             <Button
               type="button"

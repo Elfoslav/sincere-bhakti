@@ -14,10 +14,10 @@ Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: 
 it("inserts the selected files as separate image blocks and reopens the saved document", async () => {
   const first = { url: "https://media.example/blog/article/first.png", width: 800, height: 400 };
   const second = { url: "https://media.example/blog/article/second.png", width: 640, height: 320 };
-  const onUploadImages = vi.fn().mockResolvedValue([first, second]);
+  const onSelectImages = vi.fn().mockReturnValue([first, second]);
   const onChange = vi.fn();
   const { container, unmount } = render(
-    <BlogEditor initialContent="Article text" onUploadImages={onUploadImages} onChange={onChange} />,
+    <BlogEditor initialContent="Article text" onSelectImages={onSelectImages} onChange={onChange} />,
   );
 
   const button = await screen.findByRole("button", { name: "insertArticleImages" });
@@ -31,7 +31,7 @@ it("inserts the selected files as separate image blocks and reopens the saved do
   fireEvent.change(input, { target: { files } });
 
   await waitFor(() => expect(onChange).toHaveBeenCalled());
-  expect(onUploadImages).toHaveBeenCalledWith(files);
+  expect(onSelectImages).toHaveBeenCalledWith(files);
   const saved = onChange.mock.lastCall![0];
   expect(saved.contentHtml).toContain(`src="${first.url}"`);
   expect(saved.contentHtml).toContain("Article text");

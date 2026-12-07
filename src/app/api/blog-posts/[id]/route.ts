@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { getBlogPostById, deleteBlogPost, updateBlogPost, isBlogPubliclyVisible } from "@/lib/services/blog";
+import { getBlogPostById, deleteBlogPost, updateBlogPost, isBlogPubliclyVisible, type UpdateBlogPostData } from "@/lib/services/blog";
 import { checkRateLimit, getClientIp, RATE_LIMITS, RATE_LIMIT_PREFIX } from "@/lib/rate-limit";
 import { updateBlogPostSchema, isSafeHttpUrl, isTrustedMediaUrl } from "@/lib/validation";
 import { canAuthorChannel } from "@/lib/services/channel";
@@ -68,7 +68,8 @@ export async function PATCH(
       }
     }
 
-    const data: { title?: string; slug?: string | null; excerpt?: string | null; content?: string | null; coverUrl?: string | null; contentHtml?: string | null; isPublic?: boolean; language?: string; publishedAt?: Date | null; categories?: string[] | null } = {};
+    const data: UpdateBlogPostData = {};
+    if (parsed.data.expectedUpdatedAt !== undefined) data.expectedUpdatedAt = parsed.data.expectedUpdatedAt;
     if (title !== undefined) data.title = title;
     if (slug !== undefined) data.slug = slug;
     if (excerpt !== undefined) data.excerpt = excerpt || null;

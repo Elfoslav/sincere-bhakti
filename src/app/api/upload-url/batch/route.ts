@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createUploadUrl } from "@/lib/services/upload";
-import { batchUploadUrlSchema, MAX_TOTAL_UPLOAD_SIZE_BYTES, MAX_GALLERY_BATCH_SIZE_BYTES, MAX_MEDIA_ITEMS_PER_POST, maxUploadSizeForContentType } from "@/lib/validation";
+import { UPLOAD_CLAIM_TTL_MS, batchUploadUrlSchema, MAX_TOTAL_UPLOAD_SIZE_BYTES, MAX_GALLERY_BATCH_SIZE_BYTES, MAX_MEDIA_ITEMS_PER_POST, maxUploadSizeForContentType } from "@/lib/validation";
 import { RATE_LIMITS, RATE_LIMIT_PREFIX } from "@/lib/rate-limit";
 import { prisma } from "@/lib/prisma";
 import { parseBody } from "@/lib/parse-body";
@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
       key: r.key,
       userId: session.user.id,
       channelId,
-      expiresAt: new Date(Date.now() + 3600_000),
+      expiresAt: new Date(Date.now() + UPLOAD_CLAIM_TTL_MS),
     }));
     await prisma.pendingUpload.createMany({ data: pendingData });
 

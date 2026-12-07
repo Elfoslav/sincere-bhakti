@@ -59,7 +59,7 @@ export default function EditBlogModal({
         <BlogForm key={displayPost.id} mode="edit" postId={displayPost.id}
           initialTitle={displayPost.title} initialSlug={displayPost.slug} initialExcerpt={displayPost.excerpt}
           initialContent={displayPost.content} initialCoverUrl={displayPost.coverUrl} initialIsPublic={displayPost.isPublic}
-          initialPublishedAt={displayPost.publishedAt} initialCategories={displayPost.categories.map((c) => c.name)}
+          initialUpdatedAt={displayPost.updatedAt} initialPublishedAt={displayPost.publishedAt} initialCategories={displayPost.categories.map((c) => c.name)}
           {...formState} onCancel={requestClose} onSuccess={(updated, exit) => { onSuccess(updated, exit); if (exit) complete(); }} />
       ) : failedId === post.id ? (
         <p role="alert" className="text-sm text-destructive">{t("bodyLoadFailed")}</p>

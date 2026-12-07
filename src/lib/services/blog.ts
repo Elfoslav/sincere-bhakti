@@ -2,7 +2,7 @@ import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { deleteMediaFiles, extractKey } from "@/lib/services/upload";
 import { filterOrphanedMediaUrls } from "@/lib/services/media-refs";
-import { deletePendingUploads } from "@/lib/pending-upload";
+import { consumePendingUploadKeys } from "@/lib/pending-upload";
 import { canonicalizeUrl } from "@/lib/url";
 import { isBlogPubliclyVisible } from "@/lib/blog";
 import { getRichTextImageUrls } from "@/lib/rich-text";
@@ -11,7 +11,7 @@ import { isChannelEditor } from "@/lib/services/channel";
 import { CHANNEL_AUTHOR_ROLES } from "@/lib/channel-roles";
 import { resolveTranslation, type TranslationInfo } from "@/lib/channel-translation";
 import { generateShortId } from "@/lib/id";
-import { deriveBlogSlug, normalizeCategoryName } from "@/lib/validation";
+import { BLOG_UPLOAD_FOLDER, deriveBlogSlug, normalizeCategoryName } from "@/lib/validation";
 import { resolveCategoryIds, setBlogPostCategories } from "@/lib/services/category";
 import { andWhere, buildFeedSearchWhere, resolveFeedScopeWhere } from "@/lib/services/feed-scope";
 import { ERROR_BLOG_EDIT_CONFLICT, ERROR_BLOG_ID_COLLISION } from "@/lib/error-messages";
@@ -87,6 +87,7 @@ export interface CreateBlogPostData {
 }
 
 export interface UpdateBlogPostData {
+  expectedUpdatedAt?: Date;
   title?: string;
   slug?: string | null;
   excerpt?: string | null;
@@ -257,7 +258,8 @@ const MAX_SHORT_ID_ATTEMPTS = 5;
  * link. Fall back to authorship of an article already referencing the URL so
  * reusing your own already-used cover doesn't throw "cover not owned".
  */
-async function validateCoverOwnership(
+async function claimCover(
+  tx: Prisma.TransactionClient,
   coverUrl: string,
   userId: string,
   allowedUrls: string[] = [],
@@ -267,25 +269,19 @@ async function validateCoverOwnership(
   if (allowedUrls.map(canonicalizeUrl).includes(canonicalizeUrl(coverUrl))) return;
   const key = extractKey(coverUrl, storageDomain);
   if (!key) throw new ForbiddenError("cover_not_owned");
-  const pending = await prisma.pendingUpload.findMany({
-    where: { key: { in: [key] } },
-    select: { key: true, userId: true },
-  });
-  const ownerId = pending.find((p) => p.key === key)?.userId;
-  if (ownerId === userId) return;
-  const prior = await prisma.blogPost.findFirst({
+  if ((await consumePendingUploadKeys(tx, [key], userId)).length) return;
+  const prior = await tx.blogPost.findFirst({
     where: { coverUrl: canonicalizeUrl(coverUrl) },
     select: { channel: { select: { id: true, ownerId: true } } },
   });
-  if (prior && (prior.channel.ownerId === userId || await isChannelEditor(prior.channel.id, userId))) return;
+  if (prior && (prior.channel.ownerId === userId || await isChannelEditor(prior.channel.id, userId, tx))) return;
   throw new ForbiddenError("cover_not_owned");
 }
 
-async function prepareArticleBody(
+function prepareArticleBody(
   content: string | null | undefined,
   html: string | null | undefined,
   id: string | undefined,
-  userId: string,
   previousImages: string[] = [],
 ) {
   const imageUrls = new Set<string>();
@@ -295,18 +291,36 @@ async function prepareArticleBody(
     throw new ForbiddenError("article_image_not_owned");
   }
 
-  const added = sources.filter((url) => !previousImages.includes(url));
-  if (added.length > 0) {
-    const domain = process.env.R2_PUBLIC_URL;
-    const keys = added.map((url) => domain ? extractKey(url, domain) : null);
-    const prefix = `blog/${id}/`;
-    if (!id || !keys.every((key): key is string => key !== null && key.startsWith(prefix))) {
-      throw new ForbiddenError("article_image_not_owned");
-    }
-    const owned = await prisma.pendingUpload.count({ where: { key: { in: keys }, userId } });
-    if (owned !== keys.length) throw new ForbiddenError("article_image_not_owned");
+  const previous = new Set(previousImages);
+  const added = sources.filter((url) => !previous.has(url));
+  const domain = process.env.R2_PUBLIC_URL;
+  const keys = added.map((url) => domain ? extractKey(url, domain) : null);
+  const prefix = `${BLOG_UPLOAD_FOLDER}/${id}/`;
+  if ((keys.length > 0 && !id) || !keys.every((key): key is string => key !== null && key.startsWith(prefix))) {
+    throw new ForbiddenError("article_image_not_owned");
   }
-  return { contentHtml, added, removed: previousImages.filter((url) => !imageUrls.has(url)) };
+  return {
+    contentHtml,
+    added,
+    keys,
+    removed: previousImages.filter((url) => !imageUrls.has(url)),
+  };
+}
+
+async function claimArticleMedia(
+  tx: Prisma.TransactionClient,
+  body: ReturnType<typeof prepareArticleBody> | null,
+  coverUrl: string | null | undefined,
+  userId: string,
+  previousCover?: string | null,
+) {
+  if (body?.keys.length) {
+    const claimed = await consumePendingUploadKeys(tx, body.keys, userId);
+    if (claimed.length !== body.keys.length) throw new ForbiddenError("article_image_not_owned");
+  }
+  if (coverUrl && !body?.added.includes(canonicalizeUrl(coverUrl))) {
+    await claimCover(tx, coverUrl, userId, previousCover ? [previousCover] : []);
+  }
 }
 
 async function deleteOrphanedArticleMedia(urls: string[]): Promise<void> {
@@ -323,7 +337,6 @@ export async function createBlogPost(
 
   if (!title?.trim()) throw new ValidationError("title_required");
   if (!content && !excerpt) throw new ValidationError("blog_must_have_content_or_excerpt");
-  if (coverUrl) await validateCoverOwnership(coverUrl, userId);
 
   if (!channelId) throw new ValidationError("channel_required");
 
@@ -343,7 +356,7 @@ export async function createBlogPost(
     }
   }
 
-  const articleBody = await prepareArticleBody(content, contentHtml, id, userId);
+  const articleBody = prepareArticleBody(content, contentHtml, id);
   const trimmedContent = content?.trim() || null;
   const trimmedExcerpt = excerpt?.trim() || null;
   const categoryIds = categories ? await resolveCategoryIds(prisma, categories, language) : [];
@@ -352,30 +365,33 @@ export async function createBlogPost(
   let rawPost: any;
   for (let attempt = 1; ; attempt++) {
     try {
-      rawPost = await prisma.blogPost.create({
-        data: {
-          ...(id ? { id } : {}),
-          shortId: generateShortId(),
-          // A user-supplied slug wins after normalization; otherwise derive
-          // from the title. Garbage that normalizes to nothing falls back to
-          // the title so the URL stays useful.
-          slug: deriveBlogSlug(slug) ?? deriveBlogSlug(title) ?? null,
-          title: title.trim(),
-          // No summary is a valid state: cards fall back to the formatted
-          // body (or a plain preview for legacy rows).
-          excerpt: trimmedExcerpt,
-          content: trimmedContent,
-          coverUrl: coverUrl?.trim() || null,
-          contentHtml: articleBody.contentHtml,
-          isPublic,
-          language,
-          publishedAt: publishedAt ?? new Date(),
-          channelId,
-          categories: {
-            create: categoryIds.map((categoryId) => ({ category: { connect: { id: categoryId } } })),
+      rawPost = await prisma.$transaction(async (tx) => {
+        await claimArticleMedia(tx, articleBody, coverUrl, userId);
+        return tx.blogPost.create({
+          data: {
+            ...(id ? { id } : {}),
+            shortId: generateShortId(),
+            // A user-supplied slug wins after normalization; otherwise derive
+            // from the title. Garbage that normalizes to nothing falls back to
+            // the title so the URL stays useful.
+            slug: deriveBlogSlug(slug) ?? deriveBlogSlug(title) ?? null,
+            title: title.trim(),
+            // No summary is a valid state: cards fall back to the formatted
+            // body (or a plain preview for legacy rows).
+            excerpt: trimmedExcerpt,
+            content: trimmedContent,
+            coverUrl: coverUrl?.trim() || null,
+            contentHtml: articleBody.contentHtml,
+            isPublic,
+            language,
+            publishedAt: publishedAt ?? new Date(),
+            channelId,
+            categories: {
+              create: categoryIds.map((categoryId) => ({ category: { connect: { id: categoryId } } })),
+            },
           },
-        },
-        include: blogPostInclude,
+          include: blogPostInclude,
+        });
       });
       break;
     } catch (error) {
@@ -390,9 +406,6 @@ export async function createBlogPost(
       throw error;
     }
   }
-
-  const linked = [...articleBody.added, ...(coverUrl ? [coverUrl] : [])];
-  if (linked.length) await deletePendingUploads(linked);
 
   return toBlogPostResponse(rawPost, requestLanguage ?? "en") as BlogPostResponse;
 }
@@ -458,15 +471,15 @@ export async function updateBlogPost(
 ): Promise<BlogPostResponse> {
   const existing = await prisma.blogPost.findUnique({
     where: { id },
-    select: { id: true, title: true, excerpt: true, content: true, contentHtml: true, coverUrl: true, language: true, channel: { select: { id: true, ownerId: true } } },
+    select: { id: true, title: true, excerpt: true, content: true, contentHtml: true, coverUrl: true, updatedAt: true, language: true, channel: { select: { id: true, ownerId: true } } },
   });
   if (!existing) throw new NotFoundError();
   if (existing.channel.ownerId !== userId && !await isChannelEditor(existing.channel.id, userId)) {
     throw new NotFoundError();
   }
 
-  if (data.coverUrl !== undefined && data.coverUrl) {
-    await validateCoverOwnership(data.coverUrl, userId, existing.coverUrl ? [existing.coverUrl] : []);
+  if (data.expectedUpdatedAt && data.expectedUpdatedAt.getTime() !== existing.updatedAt?.getTime()) {
+    throw new ConflictError(ERROR_BLOG_EDIT_CONFLICT);
   }
 
   const postData: Prisma.BlogPostUpdateManyMutationInput = {};
@@ -488,11 +501,10 @@ export async function updateBlogPost(
   if (data.content !== undefined) postData.content = data.content?.trim() || null;
   if (data.coverUrl !== undefined) postData.coverUrl = data.coverUrl?.trim() || null;
   const articleBody = data.content !== undefined || data.contentHtml !== undefined
-    ? await prepareArticleBody(
+    ? prepareArticleBody(
       data.content === undefined ? existing.content : data.content,
       data.contentHtml === undefined ? existing.contentHtml : data.contentHtml,
       id,
-      userId,
       getRichTextImageUrls(existing.content),
     )
     : null;
@@ -517,6 +529,7 @@ export async function updateBlogPost(
   // The media diff belongs to the body and cover we read. Recheck that
   // snapshot in the write so concurrent saves cannot replace it underneath us.
   const mediaSnapshot = {
+    updatedAt: existing.updatedAt,
     ...(articleBody ? { content: existing.content, contentHtml: existing.contentHtml } : {}),
     ...(data.coverUrl !== undefined ? { coverUrl: existing.coverUrl } : {}),
   };
@@ -524,10 +537,11 @@ export async function updateBlogPost(
   // Scalar + relation writes share one transaction guarded by the same
   // ownership filter: a role revoked between the pre-fetch above and this
   // write fails closed instead of mutating categories on a row we no longer
-  // own. A categories-only patch carries no scalar changes (Prisma rejects
-  // empty data), so it proves ownership with a scoped count first.
-  await prisma.$transaction(async (tx) => {
-    if (Object.keys(postData).length > 0) {
+  // own. Categories-only writes also advance the article revision.
+  const updated = await prisma.$transaction(async (tx) => {
+    await claimArticleMedia(tx, articleBody, data.coverUrl, userId, existing.coverUrl);
+    if (Object.keys(postData).length > 0 || data.categories !== undefined) {
+      postData.updatedAt = new Date(Math.max(Date.now(), (existing.updatedAt?.getTime() ?? 0) + 1));
       const { count } = await tx.blogPost.updateMany({
         where: { ...ownershipFilter, ...mediaSnapshot },
         data: postData,
@@ -543,15 +557,8 @@ export async function updateBlogPost(
       // the article's (possibly newly patched) language.
       await setBlogPostCategories(tx, id, await resolveCategoryIds(tx, data.categories ?? [], data.language ?? existing.language));
     }
+    return tx.blogPost.findUniqueOrThrow({ where: { id }, include: blogPostInclude });
   });
-
-  const updated = await prisma.blogPost.findUnique({
-    where: { id },
-    include: blogPostInclude,
-  });
-
-  const linked = [...(articleBody?.added ?? []), ...(data.coverUrl ? [data.coverUrl] : [])];
-  if (linked.length) await deletePendingUploads(linked);
 
   const removed = articleBody?.removed ?? [];
   if (data.coverUrl !== undefined && existing.coverUrl &&
@@ -560,5 +567,5 @@ export async function updateBlogPost(
   }
   await deleteOrphanedArticleMedia(removed);
 
-  return toBlogPostResponse(updated!, requestLanguage ?? "en");
+  return toBlogPostResponse(updated, requestLanguage ?? "en");
 }

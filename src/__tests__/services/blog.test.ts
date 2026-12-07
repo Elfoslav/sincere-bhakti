@@ -42,6 +42,8 @@ vi.mock("@/lib/prisma", () => {
       deleteMany: vi.fn(),
     },
   };
+  prisma.blogPost.findUniqueOrThrow = vi.fn((args) => prisma.blogPost.findUnique(args));
+  prisma.$queryRaw = vi.fn().mockResolvedValue([]);
   prisma.$transaction = vi.fn((cb: (tx: any) => any) => cb(prisma));
   return { prisma };
 });
@@ -401,7 +403,7 @@ describe("updateBlogPost / deleteBlogPost", () => {  beforeEach(() => {
     );
   });
 
-  it("replaces categories in the article language without a scalar update", async () => {
+  it("replaces categories in the article language and advances the revision", async () => {
     vi.mocked(prisma.blogPost.findUnique)
       .mockResolvedValueOnce({
         id: "blog-1",
@@ -428,12 +430,9 @@ describe("updateBlogPost / deleteBlogPost", () => {  beforeEach(() => {
       data: [{ blogPostId: "blog-1", categoryId: "cat-1" }],
       skipDuplicates: true,
     });
-    // No scalar fields changed: the empty updateMany is skipped in favor of
-    // an ownership-scoped count inside the same transaction.
-    expect(prisma.blogPost.updateMany).not.toHaveBeenCalled();
-    expect(prisma.blogPost.count).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ id: "blog-1" }) }),
-    );
+    expect(prisma.blogPost.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: { updatedAt: expect.any(Date) },
+    }));
   });
 
   it("scopes delete by owner in the where clause", async () => {
@@ -510,20 +509,20 @@ describe("article image ownership", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("stores the uploaded image and consumes its pending ownership claim", async () => {
-    vi.mocked(prisma.pendingUpload.count).mockResolvedValue(1);
+    vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([{ key }]);
     vi.mocked(prisma.blogPost.create).mockResolvedValue(mockBlog as never);
 
     await createBlogPost(data, "user-1");
 
-    expect(prisma.pendingUpload.count).toHaveBeenCalledWith({ where: { key: { in: [key] }, userId: "user-1" } });
+    expect(prisma.$queryRaw).toHaveBeenCalledWith(expect.anything(), "user-1", expect.objectContaining({ values: [key] }));
     expect(prisma.blogPost.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ content, contentHtml: expect.stringContaining('loading="lazy"') }),
     }));
-    expect(prisma.pendingUpload.deleteMany).toHaveBeenCalledWith({ where: { key: { in: [key] } } });
+    expect(vi.mocked(prisma.$queryRaw).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(prisma.blogPost.create).mock.invocationCallOrder[0]);
   });
 
   it("rejects another user's upload even when its URL points to the same article", async () => {
-    vi.mocked(prisma.pendingUpload.count).mockResolvedValue(0);
+    vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([]);
     await expect(createBlogPost(data, "user-1")).rejects.toBeInstanceOf(ForbiddenError);
     expect(prisma.blogPost.create).not.toHaveBeenCalled();
   });
@@ -531,7 +530,17 @@ describe("article image ownership", () => {
   it("rejects images scoped to a different article or absent from the editor document", async () => {
     await expect(createBlogPost({ ...data, id: "blog-2" }, "user-1")).rejects.toBeInstanceOf(ForbiddenError);
     await expect(createBlogPost({ ...data, content: "No image" }, "user-1")).rejects.toBeInstanceOf(ForbiddenError);
-    expect(prisma.pendingUpload.count).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("rejects a stale editor before claiming uploads or changing the body", async () => {
+    vi.mocked(prisma.blogPost.findUnique).mockResolvedValue({ ...mockBlog, content, contentHtml } as never);
+    await expect(updateBlogPost(id, "user-1", {
+      expectedUpdatedAt: new Date(mockBlog.updatedAt.getTime() - 1),
+      content: "A stale draft",
+    })).rejects.toBeInstanceOf(ConflictError);
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(prisma.blogPost.updateMany).not.toHaveBeenCalled();
   });
 
   it("rejects an overlapping edit before cleaning up any image references", async () => {
@@ -570,7 +579,7 @@ describe("article image ownership", () => {
 
     await updateBlogPost(id, "user-1", { content, contentHtml });
 
-    expect(prisma.pendingUpload.count).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
     expect(prisma.blogPost.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ content, contentHtml: expect.stringContaining(url) }),
     }));
@@ -593,9 +602,7 @@ describe("blog cover ownership", () => {
   });
 
   it("accepts a cover the caller uploaded (pending claim)", async () => {
-    vi.mocked(prisma.pendingUpload.findMany).mockResolvedValue([
-      { key: "uploads/cover.jpg", userId: "user-1" },
-    ] as never);
+    vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([{ key: "uploads/cover.jpg" }]);
     vi.mocked(prisma.blogPost.create).mockResolvedValue({ ...mockBlog, coverUrl } as never);
 
     const result = await createBlogPost(
@@ -604,13 +611,11 @@ describe("blog cover ownership", () => {
     );
 
     expect(result.coverUrl).toBe(coverUrl);
-    expect(prisma.pendingUpload.deleteMany).toHaveBeenCalled();
+    expect(prisma.$queryRaw).toHaveBeenCalled();
   });
 
   it("rejects a cover owned by someone else", async () => {
-    vi.mocked(prisma.pendingUpload.findMany).mockResolvedValue([
-      { key: "uploads/cover.jpg", userId: "other" },
-    ] as never);
+    vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([]);
 
     await expect(
       createBlogPost({ title: "T", content: "x", coverUrl, channelId: "channel-1" }, "user-1"),
@@ -618,7 +623,7 @@ describe("blog cover ownership", () => {
   });
 
   it("allows reusing your own already-linked cover (claim deleted on link)", async () => {
-    vi.mocked(prisma.pendingUpload.findMany).mockResolvedValue([]);
+    vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([]);
     vi.mocked(prisma.blogPost.findFirst).mockResolvedValue({
       channel: { id: "channel-1", ownerId: "user-1" },
     } as never);
@@ -633,7 +638,7 @@ describe("blog cover ownership", () => {
   });
 
   it("rejects reusing another author's already-linked cover", async () => {
-    vi.mocked(prisma.pendingUpload.findMany).mockResolvedValue([]);
+    vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([]);
     vi.mocked(prisma.blogPost.findFirst).mockResolvedValue({
       channel: { id: "channel-1", ownerId: "other" },
     } as never);
@@ -671,9 +676,7 @@ describe("blog cover ownership", () => {
         channel: { id: "channel-1", ownerId: "user-1" },
       } as never)
       .mockResolvedValueOnce({ ...mockBlog, coverUrl } as never);
-    vi.mocked(prisma.pendingUpload.findMany).mockResolvedValue([
-      { key: "uploads/cover.jpg", userId: "user-1" },
-    ] as never);
+    vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([{ key: "uploads/cover.jpg" }]);
     vi.mocked(prisma.blogPost.updateMany).mockResolvedValue({ count: 1 } as never);
     vi.mocked(prisma.blogPost.findMany).mockResolvedValue([]);
 

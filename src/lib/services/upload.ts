@@ -99,14 +99,12 @@ export async function processImage(
 
   let finalBuffer = buffer;
   let finalType = contentType;
-  let width: number | null = null;
-  let height: number | null = null;
-
-  const meta = await sharp(buffer, SHARP_INPUT_OPTS).metadata();
+  const source = sharp(buffer, SHARP_INPUT_OPTS);
+  const meta = await source.metadata();
   const needsResize = (meta.width ?? 0) > MAX_IMAGE_DIMENSION || (meta.height ?? 0) > MAX_IMAGE_DIMENSION;
 
   if (needsResize) {
-    const resized = sharp(buffer, SHARP_INPUT_OPTS).resize({
+    const resized = source.autoOrient().resize({
       width: MAX_IMAGE_DIMENSION,
       height: MAX_IMAGE_DIMENSION,
       fit: "inside",
@@ -134,7 +132,7 @@ export async function processImage(
   } else {
     switch (contentType) {
       case "image/png": {
-        const reEncoded = await sharp(buffer, SHARP_INPUT_OPTS).webp({ quality: IMAGE_JPEG_QUALITY }).toBuffer();
+        const reEncoded = await source.autoOrient().webp({ quality: IMAGE_JPEG_QUALITY }).toBuffer();
         if (reEncoded.length < buffer.length) {
           finalBuffer = reEncoded;
           finalType = "image/webp";
@@ -142,23 +140,21 @@ export async function processImage(
         break;
       }
       case "image/webp": {
-        const reEncoded = await sharp(buffer, SHARP_INPUT_OPTS).webp({ quality: IMAGE_JPEG_QUALITY }).toBuffer();
+        const reEncoded = await source.autoOrient().webp({ quality: IMAGE_JPEG_QUALITY }).toBuffer();
         finalBuffer = reEncoded.length < buffer.length ? reEncoded : buffer;
         break;
       }
       case "image/avif": {
-        const reEncoded = await sharp(buffer, SHARP_INPUT_OPTS).avif({ quality: IMAGE_JPEG_QUALITY - 10 }).toBuffer();
+        const reEncoded = await source.autoOrient().avif({ quality: IMAGE_JPEG_QUALITY - 10 }).toBuffer();
         finalBuffer = reEncoded.length < buffer.length ? reEncoded : buffer;
         break;
-  }
-}
-
-
+      }
+    }
   }
 
   const finalMeta = await sharp(finalBuffer, SHARP_INPUT_OPTS).metadata();
-  width = finalMeta.width ?? null;
-  height = finalMeta.height ?? null;
+  const width = finalMeta.autoOrient.width ?? null;
+  const height = finalMeta.autoOrient.height ?? null;
 
   return { buffer: finalBuffer, contentType: finalType, width, height };
 }

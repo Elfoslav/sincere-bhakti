@@ -6,7 +6,8 @@ import { MAX_IMAGE_INPUT_PIXELS } from "@/lib/validation";
 // multi-hundred-MP image in the test.
 const { sharpFactory } = vi.hoisted(() => ({
   sharpFactory: vi.fn((..._args: unknown[]) => ({
-    metadata: vi.fn().mockResolvedValue({ width: 100, height: 100 }),
+    metadata: vi.fn().mockResolvedValue({ width: 100, height: 100, autoOrient: { width: 100, height: 100 } }),
+    autoOrient: vi.fn().mockReturnThis(),
     resize: vi.fn().mockReturnThis(),
     jpeg: vi.fn().mockReturnThis(),
     webp: vi.fn().mockReturnThis(),

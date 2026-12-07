@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createUploadUrl, contentTypeToMediaType } from "@/lib/services/upload";
-import { uploadUrlSchema } from "@/lib/validation";
+import { UPLOAD_CLAIM_TTL_MS, uploadUrlSchema } from "@/lib/validation";
 import { RATE_LIMITS, RATE_LIMIT_PREFIX } from "@/lib/rate-limit";
 import { prisma } from "@/lib/prisma";
 import { parseBody } from "@/lib/parse-body";
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
           key,
           userId: session.user.id,
           channelId,
-          expiresAt: new Date(Date.now() + 3600_000),
+          expiresAt: new Date(Date.now() + UPLOAD_CLAIM_TTL_MS),
         },
       });
     }

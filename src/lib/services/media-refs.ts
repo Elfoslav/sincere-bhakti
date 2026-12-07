@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { getRichTextImageUrls } from "@/lib/rich-text";
 import { extractKey } from "@/lib/services/upload";
+import { BLOG_UPLOAD_FOLDER } from "@/lib/validation";
 import { canonicalizeUrl } from "@/lib/url";
 
 /**
@@ -20,8 +21,8 @@ export async function filterOrphanedMediaUrls(urls: string[]): Promise<string[]>
   // those articles, so checking references never scans every blog body.
   const domain = process.env.R2_PUBLIC_URL;
   const articleIds = domain ? [...new Set(canonical.flatMap((url) => {
-    const match = extractKey(url, domain)?.match(/^blog\/([^/]+)\//);
-    return match ? [match[1]] : [];
+    const [folder, id] = extractKey(url, domain)?.split("/") ?? [];
+    return folder === BLOG_UPLOAD_FOLDER && id ? [id] : [];
   }))] : [];
   const [inPosts, inAlbums, inBlogs, inAlbumCovers, inArticleBodies] = await Promise.all([
     prisma.media.findMany({

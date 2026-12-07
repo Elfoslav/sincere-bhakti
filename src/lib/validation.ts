@@ -339,6 +339,7 @@ export const createBlogPostSchema = z.object({
 }).refine((data) => data.content || data.excerpt);
 
 export const updateBlogPostSchema = z.object({
+  expectedUpdatedAt: z.iso.datetime().transform((value) => new Date(value)).optional(),
   title: blogTitleField.optional(),
   slug: blogSlugField.nullish(),
   excerpt: z.string().trim().max(BLOG_EXCERPT_MAX_LENGTH).nullish(),
@@ -402,7 +403,9 @@ export const blogPaginationSchema = paginationSchema.omit({ blogPostId: true });
 // so post tooling never mistakes them for timeline-post media (and orphan
 // sweeps can scope by prefix). Gallery album media lives under `gallery/`.
 // Allowlisted — never a free-form client string.
-export const uploadFolderField = z.enum(["posts", "blog", "gallery"]).optional().default("posts");
+export const UPLOAD_CLAIM_TTL_MS = 60 * 60 * 1000;
+export const BLOG_UPLOAD_FOLDER = "blog";
+export const uploadFolderField = z.enum(["posts", BLOG_UPLOAD_FOLDER, "gallery"]).optional().default("posts");
 
 export const uploadUrlSchema = z.object({
   fileName: fileNameField,

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { deleteMediaFiles, extractKey } from "@/lib/services/upload";
+import { consumePendingUploadKeys } from "@/lib/pending-upload";
+import { filterOrphanedMediaUrls } from "@/lib/services/media-refs";
 import { prisma } from "@/lib/prisma";
 import { canonicalizeUrl } from "@/lib/url";
 import { RATE_LIMITS, RATE_LIMIT_PREFIX } from "@/lib/rate-limit";
@@ -65,7 +67,7 @@ export async function POST(request: NextRequest) {
     }
 
     const keyByUrl = new Map<string, string>();
-    for (const u of abandoned) {
+    for (const u of await filterOrphanedMediaUrls(abandoned)) {
       const k = extractKey(u, storageDomain);
       if (k) keyByUrl.set(u, k);
     }
@@ -74,22 +76,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, deleted: 0 });
     }
 
-    const ownedRecords = await prisma.pendingUpload.findMany({
-      where: { key: { in: keys }, userId: session.user.id },
-      select: { key: true },
-    });
-    const ownedKeys = new Set(ownedRecords.map((r) => r.key));
-
-    const deletableUrls = abandoned.filter((u) => {
-      const k = keyByUrl.get(u);
-      return k !== undefined && ownedKeys.has(k);
-    });
-    if (deletableUrls.length === 0) {
-      return NextResponse.json({ success: true, deleted: 0 });
-    }
-
-    await deleteMediaFiles(deletableUrls);
-    await prisma.pendingUpload.deleteMany({ where: { key: { in: [...ownedKeys] } } });
+    const claimed = new Set(await consumePendingUploadKeys(prisma, keys, session.user.id));
+    const deletableUrls = [...keyByUrl].filter(([, key]) => claimed.has(key)).map(([url]) => url);
+    if (deletableUrls.length) await deleteMediaFiles(deletableUrls);
 
     return NextResponse.json({ success: true, deleted: deletableUrls.length });
   } catch (error) {

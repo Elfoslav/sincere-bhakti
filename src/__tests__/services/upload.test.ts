@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { S3Client } from "@aws-sdk/client-s3";
 import sharp from "sharp";
+import { MAX_IMAGE_DIMENSION } from "@/lib/validation";
 
 const mockSend = vi.fn();
 
@@ -56,6 +57,21 @@ describe("processImage", () => {
     expect(result.width).toBe(2048);
     expect(result.height).toBe(1365);
     expect(result.contentType).toBe("image/jpeg");
+  });
+
+  it("orients a portrait JPEG before resizing and reports display dimensions", async () => {
+    const width = MAX_IMAGE_DIMENSION + 512;
+    const source = await sharp({
+      create: { width, height: width / 2, channels: 3, background: "#227755" },
+    }).jpeg().withMetadata({ orientation: 6 }).toBuffer();
+
+    const result = await processImage(source, "image/jpeg");
+
+    expect(result).toMatchObject({ width: MAX_IMAGE_DIMENSION / 2, height: MAX_IMAGE_DIMENSION });
+    expect((await sharp(result.buffer).metadata()).autoOrient).toMatchObject({
+      width: MAX_IMAGE_DIMENSION / 2,
+      height: MAX_IMAGE_DIMENSION,
+    });
   });
 
   it("preserves small JPEG images", async () => {

@@ -27,7 +27,7 @@ import { getImageDimensions } from "@/lib/client-media";
 import { usePendingMediaUploads } from "@/lib/hooks/usePendingMediaUploads";
 import { useIdentity } from "@/components/IdentityProvider";
 import CategoryPicker from "@/components/CategoryPicker";
-import { MAX_MEDIA_ITEMS_PER_POST, BLOG_TITLE_MAX_LENGTH, BLOG_SLUG_MAX_LENGTH, BLOG_EXCERPT_MAX_LENGTH, MAX_IMAGE_SIZE_BYTES, maxUploadSizeForContentType, getImageAcceptString, deriveBlogSlug } from "@/lib/validation";
+import { BLOG_UPLOAD_FOLDER, MAX_MEDIA_ITEMS_PER_POST, BLOG_TITLE_MAX_LENGTH, BLOG_SLUG_MAX_LENGTH, BLOG_EXCERPT_MAX_LENGTH, MAX_IMAGE_SIZE_BYTES, maxUploadSizeForContentType, getImageAcceptString, deriveBlogSlug } from "@/lib/validation";
 import { BYTES_PER_MB } from "@/lib/format";
 import type { BlogPost } from "@/types/blog";
 
@@ -42,6 +42,7 @@ export interface BlogFormProps extends ComposerFormState {
   initialSlug?: string | null;
   initialExcerpt?: string | null;
   initialContent?: string | null;
+  initialUpdatedAt?: string;
   initialCoverUrl?: string | null;
   initialIsPublic?: boolean;
   initialPublishedAt?: string | null;
@@ -61,6 +62,7 @@ export default function BlogForm({
   initialSlug = "",
   initialExcerpt = "",
   initialContent = "",
+  initialUpdatedAt,
   initialCoverUrl = "",
   initialIsPublic = true,
   initialPublishedAt = "",
@@ -79,7 +81,6 @@ export default function BlogForm({
   const locale = useLocale();
   const t = useTranslations("BlogPage");
   const common = useTranslations("Common");
-  const posts = useTranslations("PostsPage");
 
   const [title, setTitle] = useState(initialTitle);
   // URL slug: auto-derived from the title until the author customizes it.
@@ -90,13 +91,15 @@ export default function BlogForm({
   const [excerpt, setExcerpt] = useState(initialExcerpt ?? "");
   const [content, setContent] = useState(initialContent ?? "");
   const [contentHtml, setContentHtml] = useState<string | undefined>(undefined);
+  const [expectedUpdatedAt, setExpectedUpdatedAt] = useState(initialUpdatedAt);
+  const [draftImages, setDraftImages] = useState(() => new Map<string, File>());
   // The editor initializes once per mount: bump the key to clear it after
   // publishing (a reset content prop alone would be ignored).
   const [editorKey, setEditorKey] = useState(0);
   const [coverUrl, setCoverUrl] = useState(initialCoverUrl ?? "");
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
-  useObjectUrlCleanup([coverPreview]);
+  useObjectUrlCleanup([coverPreview, ...draftImages.keys()]);
   const [categories, setCategories] = useState<string[]>(initialCategories);
   const [isPublic, setIsPublic] = useState(initialIsPublic);
   const [publishedAt, setPublishedAt] = useState(
@@ -248,7 +251,7 @@ export default function BlogForm({
     setCoverPreview(URL.createObjectURL(file));
   }
 
-  async function uploadArticleImages(files: File[]) {
+  function selectArticleImages(files: File[]) {
     const allowedTypes = getImageAcceptString().split(",");
     if (files.some((file) => file.size === 0 || !allowedTypes.includes(file.type))) {
       toast.error(t("invalidArticleImageType"));
@@ -263,29 +266,14 @@ export default function BlogForm({
       return [];
     }
 
-    setUploadingImages(true);
-    try {
-      const { media, error } = await pendingUploads.upload(
-        postId ?? draftId ?? createId,
-        files.map((file) => ({ file })),
-        postingChannel?.id ?? activeChannelId ?? undefined,
-        "blog",
-      );
-      if (error) {
-        toast.error(posts(error === "rate_limited" ? "uploadRateLimited" : "uploadFailed"));
-        return [];
-      }
-      return await Promise.all(media.map(async (image, index) => {
-        if (image.width && image.height) return image;
-        const dimensions = await getImageDimensions(files[index]);
-        return dimensions ? { ...image, ...dimensions } : image;
-      }));
-    } catch {
-      toast.error(posts("uploadFailed"));
-      return [];
-    } finally {
-      setUploadingImages(false);
-    }
+    const previews = files.map((file) => ({ file, url: URL.createObjectURL(file) }));
+    setDraftImages((previous) => new Map([...previous, ...previews.map(({ url, file }) => [url, file] as const)]));
+    return previews;
+  }
+
+  function clearDraftImages() {
+    draftImages.forEach((_file, url) => URL.revokeObjectURL(url));
+    setDraftImages(new Map());
   }
 
   function removeCover() {
@@ -334,6 +322,8 @@ export default function BlogForm({
 
   function resetCreateForm() {
     setCreateId(crypto.randomUUID());
+    setExpectedUpdatedAt(undefined);
+    clearDraftImages();
     setTitle("");
     setSlug("");
     setSlugCustomized(false);
@@ -377,6 +367,9 @@ export default function BlogForm({
     const isContinuation = mode === "create" && draftId !== null;
     const isEditLike = mode === "edit" || isContinuation;
     const targetId = mode === "edit" ? postId! : (draftId ?? undefined);
+    const uploadScopeId = targetId ?? createId;
+    const uploadChannel = isEditLike ? undefined : (postingChannel?.id ?? activeChannelId ?? undefined);
+    let localImageUploadError = false;
     try {
       // Upload a newly picked cover first (browser→R2 direct, same flow as
       // post media). The server proves ownership via the PendingUpload claim.
@@ -385,16 +378,14 @@ export default function BlogForm({
         setUploading(true);
         try {
           const dims = await getImageDimensions(coverFile);
-          const uploadScopeId = mode === "create" ? (draftId ?? createId) : postId!;
           const { media: uploaded, error: uploadError } = await pendingUploads.upload(
             uploadScopeId,
             [{ file: coverFile, width: dims?.width, height: dims?.height }],
-            mode === "create" && !isContinuation ? (postingChannel?.id ?? activeChannelId ?? undefined) : undefined,
-            // Blog covers live under the `blog/` R2 prefix, not `posts/`.
-            "blog",
+            uploadChannel,
+            BLOG_UPLOAD_FOLDER,
           );
           if (uploadError || uploaded.length === 0) {
-                throw new Error(uploadError ?? "upload_failed");
+            throw new Error(uploadError ?? "upload_failed");
           }
           resolvedCoverUrl = uploaded[0].url;
         } finally {
@@ -404,16 +395,42 @@ export default function BlogForm({
       const parsedPublishedAt = parseDateTimeLocalValue(publishedAt);
       // Omitted content keeps the stored body on edit; the HTML twin always
       // travels with the JSON source so the two stay in sync.
-      const resolvedContent = hasContent || (isEditLike && contentHtml !== undefined) ? content : undefined;
+      let resolvedContent = hasContent || (isEditLike && contentHtml !== undefined) ? content : undefined;
+      let resolvedHtml = resolvedContent ? contentHtml : undefined;
+      const localUrls = getRichTextImageUrls(resolvedContent).filter((url) => draftImages.has(url));
+      if (resolvedContent && localUrls.length) {
+        setUploadingImages(true);
+        try {
+          const uploaded = new Map<string, { url: string; width?: number; height?: number }>();
+          for (let offset = 0; offset < localUrls.length; offset += MAX_MEDIA_ITEMS_PER_POST) {
+            const batch = localUrls.slice(offset, offset + MAX_MEDIA_ITEMS_PER_POST);
+            const items = batch.map((url) => ({ file: draftImages.get(url)! }));
+            const { media, error } = await pendingUploads.upload(uploadScopeId, items, uploadChannel, BLOG_UPLOAD_FOLDER);
+            if (error) throw new Error(error);
+            await Promise.all(batch.map(async (url, index) => {
+              const image = media[index];
+              const dimensions = image.width && image.height ? null : await getImageDimensions(items[index].file);
+              uploaded.set(url, { ...image, ...dimensions });
+            }));
+          }
+          const { resolveArticleImages } = await import("@/lib/resolve-article-images");
+          ({ content: resolvedContent, contentHtml: resolvedHtml } = resolveArticleImages(resolvedContent, uploaded));
+        } catch (error) {
+          localImageUploadError = true;
+          throw error;
+        } finally {
+          setUploadingImages(false);
+        }
+      }
       const body: Record<string, unknown> = {
-        ...(!isEditLike ? { id: createId } : {}),
+        ...(!isEditLike ? { id: createId } : { expectedUpdatedAt }),
         title: title.trim(),
         // An empty slug omits the field so the server derives it from the
         // title; a filled one is normalized server-side (deriveBlogSlug).
         ...(slug.trim() ? { slug: slug.trim() } : {}),
         excerpt: excerpt.trim() || undefined,
         content: resolvedContent,
-        contentHtml: resolvedContent ? contentHtml : undefined,
+        contentHtml: resolvedHtml,
         // Explicit null clears the cover on edit; create omits it instead
         // (the create schema doesn't accept null).
         coverUrl: resolvedCoverUrl ?? (isEditLike ? null : undefined),
@@ -446,6 +463,13 @@ export default function BlogForm({
       }
       const post = (await res.json()) as BlogPost;
       setError("");
+      setExpectedUpdatedAt(post.updatedAt);
+      if (localUrls.length && resolvedContent && (mode === "edit" || (!isPublic && !exit))) {
+        setContent(resolvedContent);
+        setContentHtml(resolvedHtml);
+        setEditorKey((key) => key + 1);
+        clearDraftImages();
+      }
       pendingUploads.commit([...getRichTextImageUrls(resolvedContent), ...(resolvedCoverUrl ? [resolvedCoverUrl] : [])]);
       showSaved(post, mode);
       if (mode === "create" && !isPublic) {
@@ -468,7 +492,7 @@ export default function BlogForm({
             title,
             slug,
             excerpt,
-            content,
+            content: resolvedContent ?? content,
             coverUrl: resolvedCoverUrl ?? coverUrl,
             hasCoverFile: false,
             categories,
@@ -483,7 +507,7 @@ export default function BlogForm({
       } else {
         // Edit: snapshot the form as-is (a picked cover file stays selected
         // for the next save, so mirror it instead of marking it pending).
-        setSavedSnapshot(currentSnapshot);
+        setSavedSnapshot({ ...currentSnapshot, content: resolvedContent ?? content });
       }
       try {
         await syncTimelinePromo(post, publishInTimeline, timelineIds);
@@ -506,7 +530,7 @@ export default function BlogForm({
       if (err instanceof Error && err.message === "rate_limited") {
         setError(common("tooManyRequests"));
       } else if (err instanceof Error && err.message === "upload_failed") {
-        setError(t("uploadFailed"));
+        setError(localImageUploadError ? t("articleImageUploadFailed") : t("uploadFailed"));
       } else if (mode === "edit") {
         setError(t("updateFailed"));
       } else {
@@ -555,7 +579,7 @@ export default function BlogForm({
       <BlogEditor
         editable={!busy && isVerified}
         uploadingImages={uploadingImages}
-        onUploadImages={uploadArticleImages}
+        onSelectImages={selectArticleImages}
         key={editorKey}
         initialContent={content}
         placeholder={t("contentPlaceholder")}
