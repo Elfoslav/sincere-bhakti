@@ -19,6 +19,7 @@
 /.next-playwright-ui/
 /.next-playwright-e2e/
 /out/
+/output/
 
 # production
 /build
@@ -54,6 +55,8 @@ public/uploads/*
 *.tsbuildinfo
 next-env.d.ts
 
+# Claude
+.claude
 
 # Sentry Config File
 .env.sentry-build-plugin
