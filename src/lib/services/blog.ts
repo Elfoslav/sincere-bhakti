@@ -5,6 +5,7 @@ import { filterOrphanedMediaUrls } from "@/lib/services/media-refs";
 import { deletePendingUploads } from "@/lib/pending-upload";
 import { canonicalizeUrl } from "@/lib/url";
 import { isBlogPubliclyVisible } from "@/lib/blog";
+import { getRichTextImageUrls } from "@/lib/rich-text";
 import { sanitizeRichTextHtml } from "@/lib/rich-text-html";
 import { isChannelEditor } from "@/lib/services/channel";
 import { CHANNEL_AUTHOR_ROLES } from "@/lib/channel-roles";
@@ -13,7 +14,7 @@ import { generateShortId } from "@/lib/id";
 import { deriveBlogSlug, normalizeCategoryName } from "@/lib/validation";
 import { resolveCategoryIds, setBlogPostCategories } from "@/lib/services/category";
 import { andWhere, buildFeedSearchWhere, resolveFeedScopeWhere } from "@/lib/services/feed-scope";
-import { ERROR_BLOG_ID_COLLISION } from "@/lib/error-messages";
+import { ERROR_BLOG_EDIT_CONFLICT, ERROR_BLOG_ID_COLLISION } from "@/lib/error-messages";
 import type { Prisma } from "@prisma/client";
 import type { PostChannel } from "@/types/post";
 import type { CategoryRef } from "@/types/category";
@@ -280,12 +281,35 @@ async function validateCoverOwnership(
   throw new ForbiddenError("cover_not_owned");
 }
 
-/**
- * Delete cover files from R2 that nothing references anymore. A cover URL
- * may also be linked from a post or an album (shared R2 namespace), so the
- * shared cross-table helper decides — never delete on a blog-only check.
- */
-async function deleteOrphanedCovers(urls: string[]): Promise<void> {
+async function prepareArticleBody(
+  content: string | null | undefined,
+  html: string | null | undefined,
+  id: string | undefined,
+  userId: string,
+  previousImages: string[] = [],
+) {
+  const imageUrls = new Set<string>();
+  const contentHtml = sanitizeRichTextHtml(html, imageUrls);
+  const sources = getRichTextImageUrls(content);
+  if (sources.length !== imageUrls.size || sources.some((url) => !imageUrls.has(url))) {
+    throw new ForbiddenError("article_image_not_owned");
+  }
+
+  const added = sources.filter((url) => !previousImages.includes(url));
+  if (added.length > 0) {
+    const domain = process.env.R2_PUBLIC_URL;
+    const keys = added.map((url) => domain ? extractKey(url, domain) : null);
+    const prefix = `blog/${id}/`;
+    if (!id || !keys.every((key): key is string => key !== null && key.startsWith(prefix))) {
+      throw new ForbiddenError("article_image_not_owned");
+    }
+    const owned = await prisma.pendingUpload.count({ where: { key: { in: keys }, userId } });
+    if (owned !== keys.length) throw new ForbiddenError("article_image_not_owned");
+  }
+  return { contentHtml, added, removed: previousImages.filter((url) => !imageUrls.has(url)) };
+}
+
+async function deleteOrphanedArticleMedia(urls: string[]): Promise<void> {
   if (urls.length === 0) return;
   await deleteMediaFiles(await filterOrphanedMediaUrls(urls));
 }
@@ -319,6 +343,7 @@ export async function createBlogPost(
     }
   }
 
+  const articleBody = await prepareArticleBody(content, contentHtml, id, userId);
   const trimmedContent = content?.trim() || null;
   const trimmedExcerpt = excerpt?.trim() || null;
   const categoryIds = categories ? await resolveCategoryIds(prisma, categories, language) : [];
@@ -341,8 +366,7 @@ export async function createBlogPost(
           excerpt: trimmedExcerpt,
           content: trimmedContent,
           coverUrl: coverUrl?.trim() || null,
-          // Editor HTML is re-sanitized server-side: never trust client markup.
-          contentHtml: sanitizeRichTextHtml(contentHtml?.trim()),
+          contentHtml: articleBody.contentHtml,
           isPublic,
           language,
           publishedAt: publishedAt ?? new Date(),
@@ -367,12 +391,30 @@ export async function createBlogPost(
     }
   }
 
-  // Remove the PendingUpload claim for the newly linked cover.
-  if (coverUrl) {
-    await deletePendingUploads([coverUrl]);
-  }
+  const linked = [...articleBody.added, ...(coverUrl ? [coverUrl] : [])];
+  if (linked.length) await deletePendingUploads(linked);
 
   return toBlogPostResponse(rawPost, requestLanguage ?? "en") as BlogPostResponse;
+}
+
+function blogPostAuthorFilter(id: string, userId: string): Prisma.BlogPostWhereInput {
+  return {
+    id,
+    OR: [
+      { channel: { ownerId: userId } },
+      { channel: { editors: { some: { userId, role: { in: [...CHANNEL_AUTHOR_ROLES] } } } } },
+    ],
+  };
+}
+
+async function rejectStaleArticle(
+  db: Pick<Prisma.TransactionClient, "blogPost">,
+  ownershipFilter: Prisma.BlogPostWhereInput,
+): Promise<never> {
+  if (await db.blogPost.count({ where: ownershipFilter })) {
+    throw new ConflictError(ERROR_BLOG_EDIT_CONFLICT);
+  }
+  throw new NotFoundError();
 }
 
 export async function deleteBlogPost(
@@ -381,7 +423,7 @@ export async function deleteBlogPost(
 ): Promise<void> {
   const post = await prisma.blogPost.findUnique({
     where: { id },
-    select: { id: true, coverUrl: true, channel: { select: { id: true, ownerId: true } } },
+    select: { id: true, content: true, coverUrl: true, channel: { select: { id: true, ownerId: true } } },
   });
   if (!post) throw new NotFoundError();
   // 404 (not 403) for strangers: matches updateBlogPost so delete doesn't
@@ -393,16 +435,11 @@ export async function deleteBlogPost(
   // Re-check ownership in the write itself and gate the cascade on it: a
   // revocation between the pre-fetch above and this write must not destroy
   // the article's promo posts while deleting zero article rows.
+  const ownershipFilter = blogPostAuthorFilter(id, userId);
   const { count } = await prisma.blogPost.deleteMany({
-    where: {
-      id,
-      OR: [
-        { channel: { ownerId: userId } },
-        { channel: { editors: { some: { userId, role: { in: [...CHANNEL_AUTHOR_ROLES] } } } } },
-      ],
-    },
+    where: { ...ownershipFilter, content: post.content, coverUrl: post.coverUrl },
   });
-  if (count === 0) throw new NotFoundError();
+  if (count === 0) await rejectStaleArticle(prisma, ownershipFilter);
 
   // Remove timeline promo posts: without their article they'd remain as empty
   // feed posts (SetNull only unlinks them).
@@ -410,9 +447,7 @@ export async function deleteBlogPost(
     where: { blogPostId: id },
   });
 
-  if (post.coverUrl) {
-    await deleteOrphanedCovers([post.coverUrl]);
-  }
+  await deleteOrphanedArticleMedia([...getRichTextImageUrls(post.content), ...(post.coverUrl ? [post.coverUrl] : [])]);
 }
 
 export async function updateBlogPost(
@@ -423,7 +458,7 @@ export async function updateBlogPost(
 ): Promise<BlogPostResponse> {
   const existing = await prisma.blogPost.findUnique({
     where: { id },
-    select: { id: true, title: true, excerpt: true, content: true, coverUrl: true, language: true, channel: { select: { id: true, ownerId: true } } },
+    select: { id: true, title: true, excerpt: true, content: true, contentHtml: true, coverUrl: true, language: true, channel: { select: { id: true, ownerId: true } } },
   });
   if (!existing) throw new NotFoundError();
   if (existing.channel.ownerId !== userId && !await isChannelEditor(existing.channel.id, userId)) {
@@ -452,7 +487,16 @@ export async function updateBlogPost(
   if (data.excerpt !== undefined) postData.excerpt = data.excerpt?.trim() || null;
   if (data.content !== undefined) postData.content = data.content?.trim() || null;
   if (data.coverUrl !== undefined) postData.coverUrl = data.coverUrl?.trim() || null;
-  if (data.contentHtml !== undefined) postData.contentHtml = sanitizeRichTextHtml(data.contentHtml?.trim());
+  const articleBody = data.content !== undefined || data.contentHtml !== undefined
+    ? await prepareArticleBody(
+      data.content === undefined ? existing.content : data.content,
+      data.contentHtml === undefined ? existing.contentHtml : data.contentHtml,
+      id,
+      userId,
+      getRichTextImageUrls(existing.content),
+    )
+    : null;
+  if (data.contentHtml !== undefined) postData.contentHtml = articleBody?.contentHtml;
   if (data.isPublic !== undefined) postData.isPublic = data.isPublic;
   if (data.language !== undefined) postData.language = data.language;
   if (data.publishedAt !== undefined) postData.publishedAt = data.publishedAt;
@@ -469,12 +513,12 @@ export async function updateBlogPost(
     throw new ValidationError("blog_must_have_content_or_excerpt");
   }
 
-  const ownershipFilter: Prisma.BlogPostWhereInput = {
-    id,
-    OR: [
-      { channel: { ownerId: userId } },
-      { channel: { editors: { some: { userId, role: { in: [...CHANNEL_AUTHOR_ROLES] } } } } },
-    ],
+  const ownershipFilter = blogPostAuthorFilter(id, userId);
+  // The media diff belongs to the body and cover we read. Recheck that
+  // snapshot in the write so concurrent saves cannot replace it underneath us.
+  const mediaSnapshot = {
+    ...(articleBody ? { content: existing.content, contentHtml: existing.contentHtml } : {}),
+    ...(data.coverUrl !== undefined ? { coverUrl: existing.coverUrl } : {}),
   };
 
   // Scalar + relation writes share one transaction guarded by the same
@@ -484,8 +528,11 @@ export async function updateBlogPost(
   // empty data), so it proves ownership with a scoped count first.
   await prisma.$transaction(async (tx) => {
     if (Object.keys(postData).length > 0) {
-      const { count } = await tx.blogPost.updateMany({ where: ownershipFilter, data: postData });
-      if (count === 0) throw new NotFoundError();
+      const { count } = await tx.blogPost.updateMany({
+        where: { ...ownershipFilter, ...mediaSnapshot },
+        data: postData,
+      });
+      if (count === 0) await rejectStaleArticle(tx, ownershipFilter);
     } else {
       const owned = await tx.blogPost.count({ where: ownershipFilter });
       if (owned === 0) throw new NotFoundError();
@@ -503,15 +550,15 @@ export async function updateBlogPost(
     include: blogPostInclude,
   });
 
-  if (data.coverUrl !== undefined && data.coverUrl) {
-    // Remove the PendingUpload claim for the newly linked cover.
-    await deletePendingUploads([data.coverUrl]);
+  const linked = [...(articleBody?.added ?? []), ...(data.coverUrl ? [data.coverUrl] : [])];
+  if (linked.length) await deletePendingUploads(linked);
+
+  const removed = articleBody?.removed ?? [];
+  if (data.coverUrl !== undefined && existing.coverUrl &&
+    canonicalizeUrl(existing.coverUrl) !== canonicalizeUrl(data.coverUrl ?? "")) {
+    removed.push(existing.coverUrl);
   }
-  const nextCover = data.coverUrl !== undefined ? data.coverUrl : existing.coverUrl;
-  if (existing.coverUrl && canonicalizeUrl(existing.coverUrl) !== (nextCover ? canonicalizeUrl(nextCover) : nextCover)) {
-    // Cover replaced or removed: delete the old file when orphaned.
-    await deleteOrphanedCovers([existing.coverUrl]);
-  }
+  await deleteOrphanedArticleMedia(removed);
 
   return toBlogPostResponse(updated!, requestLanguage ?? "en");
 }

@@ -16,6 +16,7 @@ export const ERROR_CHANNEL_MEMBER_CONFLICT = "channel_member_conflict";
 export const ERROR_INVALID_VERIFICATION_TOKEN = "invalid_verification_token";
 export const ERROR_EXPIRED_VERIFICATION_TOKEN = "expired_verification_token";
 export const ERROR_EMAIL_NOT_VERIFIED = "email_not_verified";
+export const ERROR_BLOG_EDIT_CONFLICT = "blog_edit_conflict";
 export const ERROR_BLOG_ID_COLLISION = "blog_id_collision";
 export const ERROR_POST_ID_COLLISION = "post_id_collision";
 export const ERROR_VALIDATION_COVER_INVALID = "validation_error:coverUrl:invalid";

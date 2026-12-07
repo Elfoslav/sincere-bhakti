@@ -3,6 +3,8 @@
 // browser bundle must not carry the sanitizer. Client-safe helpers live in
 // rich-text.ts.
 
+import { isTrustedMediaUrl, isSafeHttpUrl } from "@/lib/validation";
+import { canonicalizeUrl } from "@/lib/url";
 import { getPrivateYouTubeEmbedUrl } from "@/lib/video";
 import sanitizeHtml from "sanitize-html";
 import { escapeHtml, isRichTextJson, legacyTextToDocJson } from "@/lib/rich-text";
@@ -12,6 +14,7 @@ import { escapeHtml, isRichTextJson, legacyTextToDocJson } from "@/lib/rich-text
 // included: the article title owns that level, stray h1s collapse to text).
 const RICH_TEXT_ALLOWED_TAGS = [
   "iframe",
+  "img",
   "p",
   "h2",
   "h3",
@@ -33,7 +36,10 @@ const RICH_TEXT_ALLOWED_TAGS = [
  * Sanitize editor-submitted HTML before storage. Fail-closed shape: unknown
  * tags/attributes and non-http(s) link targets are stripped, never trusted.
  */
-export function sanitizeRichTextHtml(value: string | null | undefined): string | null {
+export function sanitizeRichTextHtml(
+  value: string | null | undefined,
+  imageUrls?: Set<string>,
+): string | null {
   if (!value) return null;
   const clean = sanitizeHtml(value, {
     allowedTags: RICH_TEXT_ALLOWED_TAGS,
@@ -41,12 +47,30 @@ export function sanitizeRichTextHtml(value: string | null | undefined): string |
     // they survive attribute filtering.
     allowedAttributes: {
       a: ["href", "rel", "target"],
+      img: ["src", "alt", "width", "height", "loading", "decoding"],
       iframe: ["src", "title", "loading", "allow", "allowfullscreen", "referrerpolicy"],
     },
-    exclusiveFilter: (frame) => frame.tag === "iframe" && !frame.attribs.src,
+    exclusiveFilter: (frame) => (frame.tag === "iframe" || frame.tag === "img") && !frame.attribs.src,
     // Mirrors isSafeHttpUrl: user links are http(s) only (no javascript:/data:).
     allowedSchemes: ["http", "https"],
     transformTags: {
+      img: (tagName, attribs) => {
+        const src = canonicalizeUrl(attribs.src ?? "");
+        const storageDomain = process.env.R2_PUBLIC_URL;
+        if (!storageDomain || !isSafeHttpUrl(src) || !isTrustedMediaUrl(src, "image", storageDomain)) {
+          return { tagName, attribs: {} };
+        }
+        imageUrls?.add(src);
+        return { tagName, attribs: {
+          src,
+          alt: attribs.alt ?? "",
+          ...(/^[1-9]\d*$/.test(attribs.width ?? "") && /^[1-9]\d*$/.test(attribs.height ?? "")
+            ? { width: attribs.width, height: attribs.height }
+            : {}),
+          loading: "lazy",
+          decoding: "async",
+        } };
+      },
       iframe: (tagName, attribs) => ({ tagName, attribs: {
         src: getPrivateYouTubeEmbedUrl(attribs.src ?? "") ?? "",
         title: attribs.title ?? "",

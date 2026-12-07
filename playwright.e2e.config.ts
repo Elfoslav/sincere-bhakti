@@ -6,6 +6,7 @@ if (!process.env.NEXTAUTH_SECRET) throw new Error("NEXTAUTH_SECRET is required f
 const TEST_PORT = Number(process.env.PLAYWRIGHT_E2E_PORT ?? 3109);
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://localhost:${TEST_PORT}`;
+const useDevelopmentR2 = process.env.PLAYWRIGHT_ARTICLE_R2 === "1";
 const useExistingServer = process.env.PLAYWRIGHT_USE_EXISTING_SERVER === "1";
 
 if (!TEST_DATABASE_URL) {
@@ -49,11 +50,11 @@ export default defineConfig({
       DATABASE_URL: TEST_DATABASE_URL,
       NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET!,
       NEXTAUTH_URL: `http://localhost:${TEST_PORT}`,
-      R2_ENDPOINT: "",
-      R2_ACCESS_KEY_ID: "",
-      R2_SECRET_ACCESS_KEY: "",
-      R2_BUCKET: "",
-      R2_PUBLIC_URL: "",
+      R2_ENDPOINT: useDevelopmentR2 ? process.env.R2_ENDPOINT ?? "" : "",
+      R2_ACCESS_KEY_ID: useDevelopmentR2 ? process.env.R2_ACCESS_KEY_ID ?? "" : "",
+      R2_SECRET_ACCESS_KEY: useDevelopmentR2 ? process.env.R2_SECRET_ACCESS_KEY ?? "" : "",
+      R2_BUCKET: useDevelopmentR2 ? process.env.R2_BUCKET ?? "" : "",
+      R2_PUBLIC_URL: useDevelopmentR2 ? process.env.R2_PUBLIC_URL ?? "" : "",
       SINCERE_BHAKTI_EMAIL: "",
       SINCERE_BHAKTI_PASSWORD: "",
       SINCERE_BHAKTI_NAME: "",

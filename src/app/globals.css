@@ -174,7 +174,6 @@
   line-height: 1.6;
   color: var(--foreground);
 }
-.rich-text-article img,
 .rich-text-article video,
 .rich-text-article iframe {
   max-width: 100%;
@@ -420,7 +419,14 @@
   border-radius: 0.75rem;
   margin-block: 1.5em;
 }
-.rich-text-excerpt iframe { display: none; }
+.rich-text img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+  margin: 1.5em auto;
+}
+.rich-text-excerpt :is(iframe, img) { display: none; }
 
 /* Article browsing follows the approved editorial concept: restrained tools,
    wide image-led rows, readable plain summaries and quiet hairline rules. */

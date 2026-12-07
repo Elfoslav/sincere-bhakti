@@ -37,6 +37,7 @@ vi.mock("@/lib/prisma", () => {
       createMany: vi.fn(),
     },
     pendingUpload: {
+      count: vi.fn(),
       findMany: vi.fn(() => Promise.resolve([])),
       deleteMany: vi.fn(),
     },
@@ -57,6 +58,7 @@ import {
   UnauthorizedError,
   NotFoundError,
   ForbiddenError,
+  ConflictError,
 } from "@/lib/services/blog";
 
 const mockBlog = {
@@ -468,6 +470,7 @@ describe("updateBlogPost / deleteBlogPost", () => {  beforeEach(() => {
     } as never);
     vi.mocked(prisma.blogPost.deleteMany).mockResolvedValue({ count: 0 } as never);
 
+    vi.mocked(prisma.blogPost.count).mockResolvedValueOnce(0);
     await expect(deleteBlogPost("blog-1", "user-1")).rejects.toBeInstanceOf(NotFoundError);
     expect(prisma.post.deleteMany).not.toHaveBeenCalled();
   });
@@ -486,6 +489,91 @@ describe("updateBlogPost / deleteBlogPost", () => {  beforeEach(() => {
     expect(prisma.post.deleteMany).toHaveBeenCalledWith({
       where: { blogPostId: "blog-1" },
     });
+  });
+});
+
+describe("article image ownership", () => {
+  const id = "blog-1";
+  const domain = "https://cdn.example.com";
+  const key = `blog/${id}/one.png`;
+  const url = `${domain}/${key}`;
+  const content = JSON.stringify({ type: "doc", content: [{ type: "image", attrs: { src: url } }] });
+  const contentHtml = `<img src="${url}" width="800" height="400">`;
+  const data = { id, channelId: "channel-1", title: "Photos", content, contentHtml };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("R2_PUBLIC_URL", domain);
+    vi.mocked(prisma.channel.findUnique).mockResolvedValue({ ownerId: "user-1" } as never);
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("stores the uploaded image and consumes its pending ownership claim", async () => {
+    vi.mocked(prisma.pendingUpload.count).mockResolvedValue(1);
+    vi.mocked(prisma.blogPost.create).mockResolvedValue(mockBlog as never);
+
+    await createBlogPost(data, "user-1");
+
+    expect(prisma.pendingUpload.count).toHaveBeenCalledWith({ where: { key: { in: [key] }, userId: "user-1" } });
+    expect(prisma.blogPost.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ content, contentHtml: expect.stringContaining('loading="lazy"') }),
+    }));
+    expect(prisma.pendingUpload.deleteMany).toHaveBeenCalledWith({ where: { key: { in: [key] } } });
+  });
+
+  it("rejects another user's upload even when its URL points to the same article", async () => {
+    vi.mocked(prisma.pendingUpload.count).mockResolvedValue(0);
+    await expect(createBlogPost(data, "user-1")).rejects.toBeInstanceOf(ForbiddenError);
+    expect(prisma.blogPost.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects images scoped to a different article or absent from the editor document", async () => {
+    await expect(createBlogPost({ ...data, id: "blog-2" }, "user-1")).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(createBlogPost({ ...data, content: "No image" }, "user-1")).rejects.toBeInstanceOf(ForbiddenError);
+    expect(prisma.pendingUpload.count).not.toHaveBeenCalled();
+  });
+
+  it("rejects an overlapping edit before cleaning up any image references", async () => {
+    vi.mocked(prisma.blogPost.findUnique).mockResolvedValue({ ...mockBlog, content, contentHtml } as never);
+    vi.mocked(prisma.blogPost.updateMany).mockResolvedValueOnce({ count: 0 });
+    vi.mocked(prisma.blogPost.count).mockResolvedValueOnce(1);
+
+    await expect(updateBlogPost(id, "user-1", {
+      content: "Replacement",
+      contentHtml: "<p>Replacement</p>",
+    })).rejects.toBeInstanceOf(ConflictError);
+
+    expect(prisma.blogPost.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id, content, contentHtml }),
+    }));
+    expect(prisma.media.findMany).not.toHaveBeenCalled();
+  });
+
+  it("skips deletion and cleanup if the article body changes before the delete", async () => {
+    vi.mocked(prisma.blogPost.findUnique).mockResolvedValue({ ...mockBlog, content, contentHtml } as never);
+    vi.mocked(prisma.blogPost.deleteMany).mockResolvedValueOnce({ count: 0 });
+    vi.mocked(prisma.blogPost.count).mockResolvedValueOnce(1);
+
+    await expect(deleteBlogPost(id, "user-1")).rejects.toBeInstanceOf(ConflictError);
+    expect(prisma.blogPost.deleteMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id, content, coverUrl: null }),
+    }));
+    expect(prisma.post.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.media.findMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps already-saved images on edit without needing a new upload claim", async () => {
+    const current = { ...mockBlog, content, contentHtml };
+    vi.mocked(prisma.blogPost.findUnique).mockResolvedValue(current as never);
+    vi.mocked(prisma.blogPost.updateMany).mockResolvedValue({ count: 1 });
+
+    await updateBlogPost(id, "user-1", { content, contentHtml });
+
+    expect(prisma.pendingUpload.count).not.toHaveBeenCalled();
+    expect(prisma.blogPost.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ content, contentHtml: expect.stringContaining(url) }),
+    }));
   });
 });
 

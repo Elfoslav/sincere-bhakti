@@ -4,11 +4,7 @@
 import { getPrivateYouTubeEmbedUrl } from "@/lib/video";
 import type { JSONContent } from "@tiptap/core";
 
-interface RichTextNode {
-  type?: string;
-  text?: string;
-  content?: RichTextNode[];
-}
+type RichTextNode = JSONContent;
 
 const BLOCK_CONTAINERS = new Set([
   "doc",
@@ -122,14 +118,29 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+/** Sources of all image blocks in the stored editor document. */
+export function getRichTextImageUrls(value: string | null | undefined): string[] {
+  const urls = new Set<string>();
+  const visit = (node: RichTextNode, depth: number) => {
+    if (!node || depth > MAX_WALK_DEPTH) return;
+    if (node.type === "image" && typeof node.attrs?.src === "string" && node.attrs.src) {
+      urls.add(node.attrs.src);
+    }
+    if (Array.isArray(node.content)) node.content.forEach((child) => visit(child, depth + 1));
+  };
+  const doc = parseRichTextDoc(value);
+  if (doc) visit(doc, 0);
+  return [...urls];
+}
+
 /** Visible text or a supported media block makes a non-empty article body. */
 export function hasRichTextContent(value: string | null | undefined): boolean {
-  if (extractPlainText(value).trim()) return true;
+  if (extractPlainText(value).trim() || getRichTextImageUrls(value).length > 0) return true;
   const doc = parseRichTextDoc(value);
-  const containsVideo = (node: JSONContent, depth = 0): boolean => {
-    if (depth > MAX_WALK_DEPTH) return false;
+  const containsVideo = (node: RichTextNode, depth = 0): boolean => {
+    if (!node || depth > MAX_WALK_DEPTH) return false;
     if (node.type === "youtube" && typeof node.attrs?.src === "string" && getPrivateYouTubeEmbedUrl(node.attrs.src)) return true;
-    return node.content?.some((child) => containsVideo(child, depth + 1)) ?? false;
+    return Array.isArray(node.content) && node.content.some((child) => containsVideo(child, depth + 1));
   };
   return doc ? containsVideo(doc) : false;
 }

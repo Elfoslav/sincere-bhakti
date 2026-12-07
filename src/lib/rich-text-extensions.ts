@@ -2,6 +2,7 @@ import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import { Node, type Extensions } from "@tiptap/core";
 
+import { isSafeHttpUrl } from "@/lib/validation";
 import { getPrivateYouTubeEmbedUrl } from "@/lib/video";
 
 const YouTube = Node.create({
@@ -35,6 +36,25 @@ const YouTube = Node.create({
   },
 });
 
+const ArticleImage = Node.create({
+  name: "image",
+  group: "block",
+  atom: true,
+  draggable: true,
+  addAttributes() {
+    return {
+      src: { default: null },
+      alt: { default: "" },
+      width: { default: null },
+      height: { default: null },
+    };
+  },
+  renderHTML({ HTMLAttributes }) {
+    if (typeof HTMLAttributes.src !== "string" || !isSafeHttpUrl(HTMLAttributes.src)) return ["p"];
+    return ["img", { ...HTMLAttributes, loading: "lazy", decoding: "async" }];
+  },
+});
+
 /**
  * The single editor schema for blog articles, shared by the client editor
  * and (indirectly) the server sanitizer allowlist in rich-text-html.ts.
@@ -52,6 +72,7 @@ export function createBlogEditorExtensions(placeholder?: string): Extensions {
       link: { openOnClick: false, autolink: true, defaultProtocol: "https" },
     }),
     YouTube,
+    ArticleImage,
     ...(placeholder ? [Placeholder.configure({ placeholder })] : []),
   ];
 }

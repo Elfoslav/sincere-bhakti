@@ -24,6 +24,19 @@ describe("usePendingMediaUploads", () => {
     unmount();
     expect(cleanupUploadedMedia).toHaveBeenCalledWith([]);
   });
+  it("discards an upload that finishes after unmount", async () => {
+    const resultPromise = Promise.withResolvers<Awaited<ReturnType<typeof uploadMediaFiles>>>();
+    vi.mocked(uploadMediaFiles).mockReturnValueOnce(resultPromise.promise);
+    const { result, unmount } = renderHook(() => usePendingMediaUploads());
+    const upload = result.current.upload("id", [{ file: new File(["x"], "one.jpg") }]);
+
+    unmount();
+    resultPromise.resolve({ media: [media], error: null });
+
+    await expect(upload).resolves.toEqual({ media: [], error: "upload_failed" });
+    expect(cleanupUploadedMedia).toHaveBeenLastCalledWith([media.url]);
+  });
+
   it("cleans partial uploads and keeps them out of the retry cache", async () => {
     vi.mocked(uploadMediaFiles).mockResolvedValue({ media: [media], error: "upload_failed" });
     const file = new File(["x"], "one.jpg");

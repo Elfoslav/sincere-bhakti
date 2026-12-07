@@ -5,6 +5,8 @@ import { useEditor, EditorContent } from "@tiptap/react";
 import { useTranslations } from "next-intl";
 import {
   Video,
+  ImagePlus,
+  LoaderCircle,
   Bold,
   Italic,
   Strikethrough,
@@ -22,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { createBlogEditorExtensions } from "@/lib/rich-text-extensions";
 import { extractPlainText, toEditorContent } from "@/lib/rich-text";
-import { BLOG_CONTENT_MAX_LENGTH, isSafeHttpUrl } from "@/lib/validation";
+import { BLOG_CONTENT_MAX_LENGTH, getImageAcceptString, isSafeHttpUrl } from "@/lib/validation";
 import { toast } from "sonner";
 import { getPrivateYouTubeEmbedUrl } from "@/lib/video";
 import { cn } from "@/lib/utils";
@@ -38,11 +40,15 @@ export default function BlogEditor({
   placeholder,
   onChange,
   editable = true,
+  uploadingImages = false,
+  onUploadImages,
 }: {
   editable?: boolean;
   initialContent?: string | null;
   placeholder?: string;
   onChange: (change: BlogEditorChange) => void;
+  uploadingImages?: boolean;
+  onUploadImages?: (files: File[]) => Promise<{ url: string; width?: number; height?: number }[]>;
 }) {
   const t = useTranslations("BlogPage");
 
@@ -80,6 +86,8 @@ export default function BlogEditor({
   // leave background wedges above the stuck bar).
   const [stuck, setStuck] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const imagePosition = useRef<number | null>(null);
 
   // A 1px sentinel above the toolbar reports stuck state: fully visible at
   // rest, clipped once the bar sticks. The nearest scrolling ancestor is the
@@ -140,6 +148,20 @@ export default function BlogEditor({
     setLinkOpen(false);
   }
 
+  async function insertImages(event: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    if (!editor || !editable || !onUploadImages || files.length === 0) return;
+    const position = imagePosition.current ?? editor.state.selection.to;
+    imagePosition.current = null;
+    const images = await onUploadImages(files);
+    if (!images.length || editor.isDestroyed) return;
+    editor.chain().focus().insertContentAt(position, images.map(({ url, width, height }) => ({
+      type: "image",
+      attrs: { src: url, width: width ?? null, height: height ?? null },
+    }))).run();
+  }
+
   if (!editor) return null;
 
   const tool = (
@@ -156,6 +178,7 @@ export default function BlogEditor({
       aria-label={label}
       title={label}
       onClick={onClick}
+      disabled={!editable}
       className={cn(active && "bg-sand")}
       icon={icon}
     />
@@ -203,6 +226,31 @@ export default function BlogEditor({
         {tool(editor.isActive("blockquote"), t("formatQuote"), <Quote className="size-4" />, () =>
           editor.chain().focus().toggleBlockquote().run(),
         )}
+        {onUploadImages && (
+          <>
+            <Button
+              type="button"
+              aria-label={t(uploadingImages ? "uploadingArticleImages" : "insertArticleImages")}
+              title={t("insertArticleImages")}
+              disabled={!editable}
+              icon={uploadingImages ? <LoaderCircle className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+              onClick={() => {
+                imagePosition.current = editor.state.selection.to;
+                imageInputRef.current?.click();
+              }}
+            />
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept={getImageAcceptString()}
+              multiple
+              hidden
+              aria-label={t("insertArticleImages")}
+              disabled={!editable}
+              onChange={insertImages}
+            />
+          </>
+        )}
         {tool(editor.isActive("youtube"), t("embedYoutube"), <Video className="size-4" />, () => {
           setVideoMode(true);
           setLinkUrl("");
@@ -217,6 +265,7 @@ export default function BlogEditor({
         {tool(false, t("formatUndo"), <Undo2 className="size-4" />, () => editor.chain().focus().undo().run())}
         {tool(false, t("formatRedo"), <Redo2 className="size-4" />, () => editor.chain().focus().redo().run())}
       </div>
+      {uploadingImages && <span role="status" className="sr-only">{t("uploadingArticleImages")}</span>}
       {linkOpen && (
         <div className="flex items-center gap-2 border-b border-sand/60 p-1.5">
           <Input

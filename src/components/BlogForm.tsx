@@ -20,14 +20,14 @@ import { Textarea } from "@/components/ui/textarea";
 import ContentVisibilityControl from "@/components/ContentVisibilityControl";
 import { Switch } from "@/components/ui/switch";
 import { isApiErrorCode } from "@/lib/api-error";
-import { ERROR_TOO_MANY_REQUESTS } from "@/lib/error-messages";
+import { ERROR_BLOG_EDIT_CONFLICT, ERROR_TOO_MANY_REQUESTS } from "@/lib/error-messages";
 import { buildTimelinePostBody, parseDateTimeLocalValue, toDateTimeLocalValue, isBlogDraftDirty, type BlogDraftSnapshot } from "@/lib/blog";
-import { hasRichTextContent } from "@/lib/rich-text";
+import { getRichTextImageUrls, hasRichTextContent } from "@/lib/rich-text";
 import { getImageDimensions } from "@/lib/client-media";
 import { usePendingMediaUploads } from "@/lib/hooks/usePendingMediaUploads";
 import { useIdentity } from "@/components/IdentityProvider";
 import CategoryPicker from "@/components/CategoryPicker";
-import { BLOG_TITLE_MAX_LENGTH, BLOG_SLUG_MAX_LENGTH, BLOG_EXCERPT_MAX_LENGTH, MAX_IMAGE_SIZE_BYTES, maxUploadSizeForContentType, getImageAcceptString, deriveBlogSlug } from "@/lib/validation";
+import { MAX_MEDIA_ITEMS_PER_POST, BLOG_TITLE_MAX_LENGTH, BLOG_SLUG_MAX_LENGTH, BLOG_EXCERPT_MAX_LENGTH, MAX_IMAGE_SIZE_BYTES, maxUploadSizeForContentType, getImageAcceptString, deriveBlogSlug } from "@/lib/validation";
 import { BYTES_PER_MB } from "@/lib/format";
 import type { BlogPost } from "@/types/blog";
 
@@ -79,6 +79,7 @@ export default function BlogForm({
   const locale = useLocale();
   const t = useTranslations("BlogPage");
   const common = useTranslations("Common");
+  const posts = useTranslations("PostsPage");
 
   const [title, setTitle] = useState(initialTitle);
   // URL slug: auto-derived from the title until the author customizes it.
@@ -103,6 +104,7 @@ export default function BlogForm({
   );
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadingImages, setUploadingImages] = useState(false);
   const [error, setError] = useState("");
   const errorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -172,7 +174,8 @@ export default function BlogForm({
     };
   }, [mode, postId, session]);
 
-  useEffect(() => { onSubmittingChange?.(submitting || uploading); }, [submitting, uploading, onSubmittingChange]);
+  const busy = submitting || uploading || uploadingImages;
+  useEffect(() => { onSubmittingChange?.(busy); }, [busy, onSubmittingChange]);
 
   // Report dirtiness for host leave-guards (the edit modal confirm); fires
   // on mount too so reopened forms reset the host flag.
@@ -243,6 +246,46 @@ export default function BlogForm({
     if (coverPreview) URL.revokeObjectURL(coverPreview);
     setCoverFile(file);
     setCoverPreview(URL.createObjectURL(file));
+  }
+
+  async function uploadArticleImages(files: File[]) {
+    const allowedTypes = getImageAcceptString().split(",");
+    if (files.some((file) => file.size === 0 || !allowedTypes.includes(file.type))) {
+      toast.error(t("invalidArticleImageType"));
+      return [];
+    }
+    if (files.some((file) => file.size > maxUploadSizeForContentType(file.type))) {
+      toast.error(t("articleImageTooLarge", { max: MAX_IMAGE_SIZE_BYTES / BYTES_PER_MB }));
+      return [];
+    }
+    if (files.length > MAX_MEDIA_ITEMS_PER_POST) {
+      toast.error(t("tooManyArticleImages", { max: MAX_MEDIA_ITEMS_PER_POST }));
+      return [];
+    }
+
+    setUploadingImages(true);
+    try {
+      const { media, error } = await pendingUploads.upload(
+        postId ?? draftId ?? createId,
+        files.map((file) => ({ file })),
+        postingChannel?.id ?? activeChannelId ?? undefined,
+        "blog",
+      );
+      if (error) {
+        toast.error(posts(error === "rate_limited" ? "uploadRateLimited" : "uploadFailed"));
+        return [];
+      }
+      return await Promise.all(media.map(async (image, index) => {
+        if (image.width && image.height) return image;
+        const dimensions = await getImageDimensions(files[index]);
+        return dimensions ? { ...image, ...dimensions } : image;
+      }));
+    } catch {
+      toast.error(posts("uploadFailed"));
+      return [];
+    } finally {
+      setUploadingImages(false);
+    }
   }
 
   function removeCover() {
@@ -326,7 +369,7 @@ export default function BlogForm({
   }
 
   async function persistArticle(exit: boolean) {
-    if (!canSubmit || submitting) return;
+    if (!canSubmit || busy || !isVerified) return;
     setSubmitting(true);
     // Keep the previous error visible during retries so the form does not jump.
     // A saved private draft is continued in place: further saves PATCH the
@@ -361,8 +404,9 @@ export default function BlogForm({
       const parsedPublishedAt = parseDateTimeLocalValue(publishedAt);
       // Omitted content keeps the stored body on edit; the HTML twin always
       // travels with the JSON source so the two stay in sync.
-      const resolvedContent = hasContent ? content : undefined;
+      const resolvedContent = hasContent || (isEditLike && contentHtml !== undefined) ? content : undefined;
       const body: Record<string, unknown> = {
+        ...(!isEditLike ? { id: createId } : {}),
         title: title.trim(),
         // An empty slug omits the field so the server derives it from the
         // title; a filled one is normalized server-side (deriveBlogSlug).
@@ -391,6 +435,8 @@ export default function BlogForm({
         const data = await res.json().catch(() => ({}));
         if (isApiErrorCode(data, ERROR_TOO_MANY_REQUESTS)) {
           setError(common("tooManyRequests"));
+        } else if (isApiErrorCode(data, ERROR_BLOG_EDIT_CONFLICT)) {
+          setError(t("editConflict"));
         } else if (mode === "edit") {
           setError(t("updateFailed"));
         } else {
@@ -400,7 +446,7 @@ export default function BlogForm({
       }
       const post = (await res.json()) as BlogPost;
       setError("");
-      if (resolvedCoverUrl) pendingUploads.commit([resolvedCoverUrl]);
+      pendingUploads.commit([...getRichTextImageUrls(resolvedContent), ...(resolvedCoverUrl ? [resolvedCoverUrl] : [])]);
       showSaved(post, mode);
       if (mode === "create" && !isPublic) {
         if (exit) {
@@ -486,14 +532,14 @@ export default function BlogForm({
     return null;
   }
 
-  const submitDisabled = !canSubmit || submitting || uploading || !isVerified;
+  const submitDisabled = !canSubmit || busy || !isVerified;
   // Private articles (create and edit alike) offer Save & stay / Save & leave;
   // public ones keep the single Save (Publish on create) + Cancel.
   const isPrivate = !isPublic;
 
   return (
     <form onSubmit={handleSubmit}>
-      <fieldset disabled={submitting || uploading || !isVerified} className="min-w-0 space-y-3">
+      <fieldset disabled={busy || !isVerified} className="min-w-0 space-y-3">
       {mode === "create" && <ContentPublishingContext channel={postingChannel} />}
       {mode === "edit" && !isVerified ? (
         <p className="text-sm text-muted-foreground">{t("verifyToPost")}</p>
@@ -507,7 +553,9 @@ export default function BlogForm({
         autoComplete="off"
       />
       <BlogEditor
-        editable={!submitting && !uploading && isVerified}
+        editable={!busy && isVerified}
+        uploadingImages={uploadingImages}
+        onUploadImages={uploadArticleImages}
         key={editorKey}
         initialContent={content}
         placeholder={t("contentPlaceholder")}
@@ -606,7 +654,7 @@ export default function BlogForm({
         )}
       </div>
       {error ? <Alert ref={errorRef} variant="destructive">{error}</Alert> : null}
-      <ContentFormActions mode={mode} isPublic={isPublic} scheduled={isScheduled} busy={submitting || uploading}
+      <ContentFormActions mode={mode} isPublic={isPublic} scheduled={isScheduled} busy={busy}
         disabled={submitDisabled} onCancel={onCancel} primaryLabel={isPrivate ? t("saveAndStay") : undefined}
         secondary={isPrivate ? <Button type="button" variant="outline" disabled={submitDisabled} onClick={handleSaveAndLeave}>{t("saveAndLeave")}</Button> : undefined} />
 

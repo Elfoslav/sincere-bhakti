@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { convertLegacyArticle, resolveArticleHtml, sanitizeRichTextHtml } from "@/lib/rich-text-html";
 
 describe("sanitizeRichTextHtml", () => {
@@ -84,5 +84,26 @@ describe("YouTube embed sanitization", () => {
   });
   it.each(["https://evil.test/embed/dQw4w9WgXcQ", "javascript:alert(1)", "//youtube.com/embed/dQw4w9WgXcQ", "https://youtube.com.evil.test/embed/dQw4w9WgXcQ"])("removes unsafe iframe %s", (src) => {
     expect(sanitizeRichTextHtml(`<iframe src="${src}"></iframe>`)).toBeNull();
+  });
+});
+
+describe("article image sanitization", () => {
+  it("keeps trusted images and layout dimensions while stripping unsafe attributes and sources", () => {
+    const domain = "https://media.example";
+    vi.stubEnv("R2_PUBLIC_URL", domain);
+    try {
+      const url = `${domain}/blog/id/photo.jpg`;
+      const sources = new Set<string>();
+      const html = sanitizeRichTextHtml(
+        `<p>Before</p><img src="${url}" width="800" height="600" alt="A garden" onerror="bad()" srcset="https://evil.test/photo.jpg"><img src="https://evil.test/photo.jpg"><img src="data:image/png,x"><p>After</p>`,
+        sources,
+      );
+
+      expect(html).toBe(`<p>Before</p><img src="${url}" alt="A garden" width="800" height="600" loading="lazy" decoding="async" /><p>After</p>`);
+      expect(sources).toEqual(new Set([url]));
+      expect(sanitizeRichTextHtml(html)).toBe(html);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

@@ -27,6 +27,8 @@ vi.spyOn(console, "error").mockImplementation(() => {});
 
 import { auth } from "@/lib/auth";
 import { getBlogPostById, deleteBlogPost, updateBlogPost } from "@/lib/services/blog";
+import { ConflictError } from "@/lib/services/errors";
+import { ERROR_BLOG_EDIT_CONFLICT } from "@/lib/error-messages";
 import { GET, PATCH, DELETE } from "@/app/api/blog-posts/[id]/route";
 
 function mockRequest(body?: unknown): NextRequest {
@@ -110,6 +112,16 @@ describe("PATCH /api/blog-posts/[id]", () => {
       expect.objectContaining({ title: "New", isPublic: false }),
     );
   });
+});
+
+it("returns a conflict code when another edit changes the saved media", async () => {
+  vi.mocked(auth).mockResolvedValue({ user: { id: "user-1" } } as never);
+  vi.mocked(updateBlogPost).mockRejectedValueOnce(new ConflictError(ERROR_BLOG_EDIT_CONFLICT));
+
+  const res = await PATCH(mockRequest({ content: "Replacement" }), { params: Promise.resolve({ id: "blog-1" }) });
+
+  expect(res.status).toBe(409);
+  expect(await res.json()).toEqual({ error: ERROR_BLOG_EDIT_CONFLICT });
 });
 
 describe("DELETE /api/blog-posts/[id]", () => {

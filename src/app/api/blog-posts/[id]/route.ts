@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { getBlogPostById, deleteBlogPost, updateBlogPost, isBlogPubliclyVisible, NotFoundError, ForbiddenError } from "@/lib/services/blog";
+import { getBlogPostById, deleteBlogPost, updateBlogPost, isBlogPubliclyVisible } from "@/lib/services/blog";
 import { checkRateLimit, getClientIp, RATE_LIMITS, RATE_LIMIT_PREFIX } from "@/lib/rate-limit";
 import { updateBlogPostSchema, isSafeHttpUrl, isTrustedMediaUrl } from "@/lib/validation";
 import { canAuthorChannel } from "@/lib/services/channel";
-import { ERROR_UNAUTHORIZED, ERROR_FORBIDDEN, ERROR_NOT_FOUND, ERROR_TOO_MANY_REQUESTS, ERROR_VALIDATION_COVER_INVALID, ERROR_VALIDATION_COVER_UNTRUSTED, ERROR_VALIDATION_BLOG_EMPTY } from "@/lib/error-messages";
-import { HTTP_UNAUTHORIZED, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_TOO_MANY_REQUESTS, HTTP_BAD_REQUEST } from "@/lib/error-codes";
+import { ERROR_UNAUTHORIZED, ERROR_NOT_FOUND, ERROR_TOO_MANY_REQUESTS, ERROR_VALIDATION_COVER_INVALID, ERROR_VALIDATION_COVER_UNTRUSTED, ERROR_VALIDATION_BLOG_EMPTY, ERROR_BLOG_EDIT_CONFLICT } from "@/lib/error-messages";
+import { HTTP_UNAUTHORIZED, HTTP_NOT_FOUND, HTTP_TOO_MANY_REQUESTS, HTTP_BAD_REQUEST } from "@/lib/error-codes";
 import { parseLanguageParam, mutationErrorResponse } from "@/lib/api-helpers";
 import { requireAuth } from "@/lib/require-auth";
 import { serverError } from "@/lib/error-handlers";
@@ -83,7 +83,7 @@ export async function PATCH(
     const post = await updateBlogPost(id, session.user.id, data);
     return NextResponse.json(post);
   } catch (error) {
-    const mapped = mutationErrorResponse(error, { empty: ERROR_VALIDATION_BLOG_EMPTY });
+    const mapped = mutationErrorResponse(error, { empty: ERROR_VALIDATION_BLOG_EMPTY, conflict: ERROR_BLOG_EDIT_CONFLICT });
     if (mapped) return mapped;
     return serverError("PATCH /api/blog-posts/[id]", error, "failed_to_update_blog_post");
   }
@@ -103,12 +103,8 @@ export async function DELETE(
     await deleteBlogPost(id, session.user.id);
     return NextResponse.json({ success: true });
   } catch (error) {
-    if (error instanceof NotFoundError) {
-      return NextResponse.json({ error: ERROR_NOT_FOUND }, { status: HTTP_NOT_FOUND });
-    }
-    if (error instanceof ForbiddenError) {
-      return NextResponse.json({ error: ERROR_FORBIDDEN }, { status: HTTP_FORBIDDEN });
-    }
+    const mapped = mutationErrorResponse(error, { empty: ERROR_VALIDATION_BLOG_EMPTY, conflict: ERROR_BLOG_EDIT_CONFLICT });
+    if (mapped) return mapped;
     return serverError("DELETE /api/blog-posts/[id]", error, "failed_to_delete_blog_post");
   }
 }

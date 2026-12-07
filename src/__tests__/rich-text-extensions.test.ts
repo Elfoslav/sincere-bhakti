@@ -16,6 +16,6 @@ describe("createBlogEditorExtensions", () => {
 
   it("omits the placeholder when none is given", () => {
     const names = createBlogEditorExtensions().map((ext) => ext.name);
-    expect(names).toEqual(["starterKit", "youtube"]);
+    expect(names).toEqual(["starterKit", "youtube", "image"]);
   });
 });
