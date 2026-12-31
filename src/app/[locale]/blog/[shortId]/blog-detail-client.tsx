@@ -88,7 +88,7 @@ export default function BlogDetailClient({
   const date = formatBlogDate(displayedPost.publishedAt ?? displayedPost.createdAt, locale);
   const isScheduled = displayedPost.publishedAt ? new Date(displayedPost.publishedAt) > new Date() : false;
 
-  const readingMinutes = estimateReadingMinutes(html);
+  const readingMinutes = displayedPost.readingMinutes ?? estimateReadingMinutes(html);
   const textLanguage = getBlogTextLanguage(displayedPost);
   const otherLanguages = translations.filter((version) => version.language !== displayedPost.language);
 

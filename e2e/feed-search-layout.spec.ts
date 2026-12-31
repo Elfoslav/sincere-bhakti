@@ -39,9 +39,11 @@ for (const width of [1440, 1024, 768, 390, 320]) {
       const input = search.getByRole("searchbox");
       const category = search.getByRole("link", { name: "Reflection", exact: true });
       await expect(input).toHaveValue("devotion");
+      await expect(page.getByRole("status").filter({ hasText: "devotion" })).toBeVisible({ timeout: 30000 });
       await expect(category).toBeVisible();
       await expect(input).toHaveAttribute("aria-busy", "false");
-      await expect(input).toHaveCSS("padding-right", "40px");
+      // The 44px clear button needs room at the end of the field.
+      await expect(input).toHaveCSS("padding-right", "48px");
       await expect(category).toHaveAttribute("href", `${path}/category/reflection?q=devotion`);
       const inputBox = (await input.boundingBox())!;
       const searchBox = (await search.boundingBox())!;

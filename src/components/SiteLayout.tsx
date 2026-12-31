@@ -34,8 +34,8 @@ export default async function SiteLayout({ children, locale }: { children: React
         <footer className="bg-background text-muted-foreground text-sm py-8 border-t border-border">
           <div className="site-container flex flex-col items-center gap-5 sm:flex-row sm:justify-between">
             <div className="flex flex-wrap justify-center gap-x-6 gap-y-2">
-              <Link href="/terms" className={footerLinkClassName}>{commonT("terms")}</Link>
-              <Link href="/privacy/krishna-chaitanya-mandir" className={footerLinkClassName}>{commonT("privacy")}</Link>
+              <Link prefetch={false} href="/terms" className={footerLinkClassName}>{commonT("terms")}</Link>
+              <Link prefetch={false} href="/privacy/krishna-chaitanya-mandir" className={footerLinkClassName}>{commonT("privacy")}</Link>
             </div>
             <div className="text-center sm:text-right">
               <p>{commonT.rich("footerLine1", { year: String(new Date().getFullYear()), lotus: () => <LotusIcon className="mx-0.5 size-4" /> })}</p>

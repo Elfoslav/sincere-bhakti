@@ -21,7 +21,7 @@ Counts start when deployed; there is no historical backfill. Article authors' vi
 
 ## Privacy and operations
 
-Analytics tables never store raw IP, user-agent, referrer, full URL, user ID or email. Analytics endpoint rate-limit identifiers are keyed and day-scoped too. Existing platform/proxy logs and the application's other rate limits have their own retention; this feature does not change them. The current site-wide Umami/Vercel integrations remain separate.
+Analytics tables never store raw IP, user-agent, referrer, full URL, user ID or email. Analytics endpoint rate-limit identifiers are keyed and day-scoped too. Existing platform/proxy logs and the application's other rate limits have their own retention; this feature does not change them. Umami provides separate site-wide analytics.
 
 Set `ANALYTICS_SECRET` to a random server-only secret in deployment environment configuration (generate with `openssl rand -hex 32`). It falls back to existing `AUTH_SECRET`/`NEXTAUTH_SECRET`; without any key, collection is disabled and existing counts remain readable. Never expose the key in `NEXT_PUBLIC_` variables. HMAC inputs include the date and resource, preventing direct cross-day/resource linking from stored hashes; this is pseudonymous processing, not a claim of legal anonymization. Rotating the root secret resets current-day deduplication. No new browser consent state is created by this collector.
 

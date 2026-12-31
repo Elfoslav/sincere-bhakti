@@ -55,3 +55,28 @@ it("displays counts without collection when Do Not Track is enabled", async () =
   expect(fetchMock.mock.calls[0][1].method).toBeUndefined();
   Reflect.deleteProperty(navigator, "doNotTrack");
 });
+
+it("backs off and stops after three failed read attempts", async () => {
+  bottom = 10;
+  render(<BlogAnalytics postId="article" />);
+  await advance(1000);
+  fetchMock.mockResolvedValue({ ok: false, status: 503 });
+  await advance(30000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  await advance(1000);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  await advance(1000);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  await advance(1000);
+  await advance(60000);
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([403, 404, 429])("does not retry a rejected visit (%i)", async status => {
+  fetchMock.mockResolvedValue({ ok: false, status });
+  render(<BlogAnalytics postId="article" />);
+  await advance(60000);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+});

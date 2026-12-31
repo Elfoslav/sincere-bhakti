@@ -134,6 +134,7 @@ return (
         <>
           {channels.map((ch) => (
             <Link
+              prefetch={false}
               key={ch.id}
               href={`/channels/${ch.slug}`}
               // min-w-0: grid items default to min-width:auto, which sizes the

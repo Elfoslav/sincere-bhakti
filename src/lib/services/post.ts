@@ -1,3 +1,4 @@
+import { expirePublicQueries } from "@/lib/public-cache";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { isPrismaUniqueConstraintOn } from "@/lib/prisma-errors";
@@ -7,7 +8,7 @@ import { deletePendingUploads } from "@/lib/pending-upload";
 import { canonicalizeUrl } from "@/lib/url";
 import { isChannelEditor } from "@/lib/services/channel";
 import { isBlogPubliclyVisible } from "@/lib/blog";
-import { blogPostResponseQuery, toBlogPostResponse, type BlogPostResponse } from "@/lib/services/blog";
+import { blogCardQuery, toBlogCardResponse, type BlogPostResponse } from "@/lib/services/blog";
 import { CHANNEL_AUTHOR_ROLES } from "@/lib/channel-roles";
 import { resolveTranslation, type TranslationInfo } from "@/lib/channel-translation";
 import { generateShortId } from "@/lib/id";
@@ -123,14 +124,14 @@ const postInclude = {
     },
   },
   media: { orderBy: { position: "asc" as const } },
-  blogPost: blogPostResponseQuery,
+  blogPost: blogCardQuery,
   categories: { include: { category: { select: { id: true, name: true, slug: true, language: true } } } },
 };
 
 function toPostResponse<
   Raw extends {
     channel: { id: string; avatarUrl: string | null; ownerId: string; translations?: TranslationInfo[] };
-    blogPost?: { channel: { id: string; avatarUrl: string | null; ownerId: string; translations?: TranslationInfo[] } } | null;
+    blogPost?: Parameters<typeof toBlogCardResponse>[0] | null;
     categories?: { category: { id: string; name: string; slug: string; language: string } }[];
   },
 >(
@@ -149,13 +150,11 @@ function toPostResponse<
       avatarUrl: raw.channel.avatarUrl,
       ownerId: raw.channel.ownerId,
     },
-    // The constraint only names the channel shape; the runtime payload carries
-    // the full article (spread inside toBlogPostResponse), hence the cast.
     // Callers MUST null this for viewers who may not see the article (see
     // hidePrivateBlogPost below) — serializing it unconditionally leaks
     // private/scheduled articles through public post responses.
     blogPost: raw.blogPost
-      ? (toBlogPostResponse(raw.blogPost, language) as unknown as BlogPostResponse)
+      ? toBlogCardResponse(raw.blogPost, language)
       : null,
     categories: (raw.categories ?? []).map((c) => ({ id: c.category.id, name: c.category.name, slug: c.category.slug, language: c.category.language })),
   };
@@ -483,6 +482,7 @@ export async function createPost(
     }
   }
 
+  expirePublicQueries();
   // Remove PendingUpload records for the newly created media
   await deletePendingUploads(media.map((m) => m.url));
 
@@ -518,6 +518,7 @@ export async function deletePost(
     });
   });
 
+  expirePublicQueries();
   // Delete R2 files only when no post, album, or blog cover references them
   // anymore — the helper runs after commit so it sees the final state.
   if (urls.length > 0) {
@@ -617,6 +618,7 @@ export async function updatePost(
     return updated;
   });
 
+  expirePublicQueries();
   if (media !== undefined) {
     // Remove PendingUpload records for newly linked media URLs
     await deletePendingUploads(media.map((m) => m.url));

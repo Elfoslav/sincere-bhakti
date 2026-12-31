@@ -65,6 +65,7 @@ test("public post and author channel expose canonical SEO metadata", async ({ pa
     const channelOgImage = await request.get(`/channels/${slug}/opengraph-image`);
     await expect(channelOgImage).toBeOK();
     expect(channelOgImage.headers()["content-type"]).toContain("image/png");
+    expect(channelOgImage.headers()["cache-control"]).toContain("s-maxage");
     const channelBuffer = await channelOgImage.body();
     expect(await sharp(channelBuffer).metadata()).toMatchObject({ format: "png", width: TEXT_OG_IMAGE.width, height: TEXT_OG_IMAGE.height });
     expect(channelBuffer.length).toBeLessThan(600 * 1024);

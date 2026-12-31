@@ -1,3 +1,4 @@
+import { expirePublicQueries } from "@/lib/public-cache";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit, getClientIp, RATE_LIMITS, RATE_LIMIT_PREFIX } from "@/lib/rate-limit";
@@ -83,6 +84,7 @@ export async function POST(request: NextRequest) {
 
     const channel = await createChannel(session.user.id, name, language);
 
+    expirePublicQueries();
     return NextResponse.json(channel, { status: HTTP_CREATED });
   } catch (error) {
     if (error instanceof ChannelLimitError) {

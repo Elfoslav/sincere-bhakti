@@ -20,7 +20,7 @@ export default function ArticleRecommendations({ title, posts, currentPostId, hr
     <section className="article-recommendations" aria-labelledby={headingId}>
       <h2 id={headingId} className="font-heading article-recommendations-heading">{title}</h2>
       <div>{visible.map(post => <BlogCard key={post.id} post={post} variant="compact" />)}</div>
-      <Link href={href} className="article-recommendations-more">{linkLabel}<span aria-hidden="true"> →</span></Link>
+      <Link prefetch={false} href={href} className="article-recommendations-more">{linkLabel}<span aria-hidden="true"> →</span></Link>
     </section>
   );
 }

@@ -53,6 +53,7 @@ vi.spyOn(console, "error").mockImplementation(() => {});
 import { prisma } from "@/lib/prisma";
 import {
   getBlogPosts,
+  getBlogPostById,
   createBlogPost,
   updateBlogPost,
   deleteBlogPost,
@@ -103,7 +104,7 @@ describe("getBlogPosts", () => {
 
   it("keeps recommendation exclusions inside the public, published, language-scoped query", async () => {
     vi.mocked(prisma.blogPost.findMany).mockResolvedValue([]);
-    await getBlogPosts({ scope: "public", language: "sk", excludePostId: "current", excludeChannelId: "channel-1", limit: 3, includeContentHtml: false });
+    await getBlogPosts({ scope: "public", language: "sk", excludePostId: "current", excludeChannelId: "channel-1", limit: 3 });
     expect(prisma.blogPost.findMany).toHaveBeenCalledWith(expect.objectContaining({
       take: 4,
       where: expect.objectContaining({
@@ -111,7 +112,7 @@ describe("getBlogPosts", () => {
         OR: [{ publishedAt: null }, { publishedAt: { lte: expect.any(Date) } }],
         AND: [{ channelId: { not: "channel-1" } }],
       }),
-      select: expect.objectContaining({ contentHtml: false }),
+      select: expect.objectContaining({ previewText: true, readingMinutes: true }),
     }));
   });
 
@@ -138,16 +139,24 @@ describe("getBlogPosts", () => {
   });
 
   it("re-sanitizes stored HTML on read (legacy rows can't inject scripts)", async () => {
-    vi.mocked(prisma.blogPost.findMany).mockResolvedValue([
-      { ...mockBlog, contentHtml: '<p>Hi<script>alert(1)</script> <img src="x" onerror="alert(1)"></p>' },
-    ] as never);
+    vi.mocked(prisma.blogPost.findUnique).mockResolvedValue({
+      ...mockBlog, contentHtml: '<p>Hi<script>alert(1)</script> <img src="x" onerror="alert(1)"></p>',
+    } as never);
+    const post = await getBlogPostById(mockBlog.id);
+    expect(post?.contentHtml).not.toContain("<script>");
+    expect(post?.contentHtml).not.toContain("onerror");
+    expect(post?.contentHtml).toContain("<p>Hi");
+  });
 
-    const result = await getBlogPosts({ scope: "public", limit: 10 });
-
-    expect(result.posts).toHaveLength(1);
-    expect(result.posts[0].contentHtml).not.toContain("<script>");
-    expect(result.posts[0].contentHtml).not.toContain("onerror");
-    expect(result.posts[0].contentHtml).toContain("<p>Hi");
+  it("uses stored previews without exposing article bodies or replacing author excerpts", async () => {
+    const card = { ...mockBlog, previewText: "Summary", readingMinutes: 2 };
+    vi.mocked(prisma.blogPost.findMany).mockResolvedValue([card, { ...card, excerpt: "Author" }] as never);
+    const { posts } = await getBlogPosts({ scope: "public" });
+    const projection = vi.mocked(prisma.blogPost.findMany).mock.calls[0][0]?.select;
+    expect(projection).not.toHaveProperty("content");
+    expect(projection).not.toHaveProperty("contentHtml");
+    expect(posts[0]).toMatchObject({ excerpt: "Summary", content: null, contentHtml: null, readingMinutes: 2 });
+    expect(posts[1].excerpt).toBe("Author");
   });
 
   it("filters by category with the canonical name", async () => {
@@ -264,7 +273,7 @@ describe("createBlogPost", () => {
     );
   });
 
-  it("leaves the excerpt empty when omitted", async () => {
+  it("stores card metadata separately from a missing author excerpt", async () => {
     vi.mocked(prisma.channel.findUnique).mockResolvedValue({ ownerId: "user-1" } as never);
     vi.mocked(prisma.blogPost.create).mockResolvedValue(mockBlog as never);
 
@@ -272,7 +281,7 @@ describe("createBlogPost", () => {
 
     expect(prisma.blogPost.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ excerpt: null }),
+        data: expect.objectContaining({ excerpt: null, previewText: "Hello world", readingMinutes: 1 }),
       }),
     );
   });

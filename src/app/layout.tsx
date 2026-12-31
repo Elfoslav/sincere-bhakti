@@ -4,7 +4,6 @@ import type { Viewport, Metadata } from "next";
 import { getLocale } from "next-intl/server";
 import { cookies } from "next/headers";
 import Script from "next/script";
-import { Analytics } from "@vercel/analytics/next";
 import Providers from "@/components/Providers";
 import { routing } from "@/i18n/routing";
 import { auth } from "@/lib/auth";
@@ -86,7 +85,6 @@ export default async function RootLayout({
     <html lang={pageLocale} className={`${geistSans.variable} ${headingFont.variable} ${devanagari.variable} h-full`}>
       <body className="min-h-full flex flex-col">
         <Providers session={session} initialIdentityState={initialIdentityState}>{children}</Providers>
-        {process.env.VERCEL === "1" && <Analytics />}
         {process.env.NODE_ENV === "production" && (
           <Script
             defer

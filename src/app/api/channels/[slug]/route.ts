@@ -1,3 +1,4 @@
+import { expirePublicQueries } from "@/lib/public-cache";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { canManageChannelSettings, getChannelBySlug, findManageableTranslationBySlug, renameChannelTranslation, NameTakenError, RenameLimitError } from "@/lib/services/channel";
@@ -112,6 +113,7 @@ export async function PATCH(
       currentRenameCount: translation.renameCount,
     }));
 
+    expirePublicQueries();
     return NextResponse.json({
       ...updated,
       avatarUrl: channel.avatarUrl,

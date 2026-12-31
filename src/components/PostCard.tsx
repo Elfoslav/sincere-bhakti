@@ -112,7 +112,7 @@ export default function PostCard({
       <div className="post-card-header flex items-start gap-3 mb-3">
         <ChannelAvatar name={post.channel.name} avatarUrl={post.channel.avatarUrl} size="sm" />
         <div className="flex-1 min-w-0">
-          <Link
+          <Link prefetch={false}
             href={`/channels/${post.channel.slug}`}
             className="font-semibold text-deep hover:text-gold"
           >
@@ -122,7 +122,7 @@ export default function PostCard({
             <span className="mr-1 text-sm text-deep" title={post.language}>
               {localeFlags[post.language] || post.language}
             </span>
-            <Link href={getPostUrl(post.shortId, post.slug)} className="hover:text-gold">
+            <Link prefetch={false} href={getPostUrl(post.shortId, post.slug)} className="hover:text-gold">
               {date}
             </Link>
           </p>
@@ -159,7 +159,7 @@ export default function PostCard({
         )}
 
         {post.blogPost && showBlogPreview && (
-          <Link
+          <Link prefetch={false}
             href={getBlogUrl(post.blogPost.shortId, post.blogPost.slug)}
             className="mb-3 flex overflow-hidden rounded-lg border border-sand bg-warm/30 transition-colors hover:bg-warm/60"
           >
@@ -362,7 +362,7 @@ function ActionsRow({
                     </>
                   );
                   return a.href ? (
-                    <Link
+                    <Link prefetch={false}
                       key={a.key}
                       href={a.href}
                       onClick={() => setShowMobileActions(false)}

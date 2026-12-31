@@ -11,7 +11,7 @@ describe("getBlogRecommendations", () => {
   it("bounds both groups, excludes the current article, and uses public content in the browsing language", async () => {
     vi.mocked(getBlogPosts).mockResolvedValue({ posts: [], hasMore: false });
     await getBlogRecommendations(post, "cs");
-    const shared = { scope: "public", language: "cs", requestLanguage: "cs", limit: LATEST_BLOG_POSTS_LIMIT, excludePostId: "current", includeContentHtml: false };
+    const shared = { scope: "public", language: "cs", requestLanguage: "cs", limit: LATEST_BLOG_POSTS_LIMIT, excludePostId: "current" };
     expect(getBlogPosts).toHaveBeenNthCalledWith(1, { ...shared, channelId: "channel" });
     expect(getBlogPosts).toHaveBeenNthCalledWith(2, { ...shared, excludeChannelId: "channel" });
   });

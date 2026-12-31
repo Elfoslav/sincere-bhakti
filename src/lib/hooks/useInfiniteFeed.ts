@@ -38,9 +38,6 @@ export function useInfiniteFeed<T extends { id: string }>(endpoint: string, para
   // re-renders, so both calls would read loadingMore === false and append the
   // same cursor page, producing duplicate post ids (React duplicate-key error).
   const loadingMoreRef = useRef(false);
-  // True until the first fetch effect runs once; lets us skip the initial fetch
-  // when server-provided initialData already populated state.
-  const skipInitialFetch = useRef(Boolean(seed));
   // Bumped whenever the query changes. A loadMore that started under an older
   // query must not append its page to the new query's list.
   const queryGenerationRef = useRef(0);
@@ -68,13 +65,13 @@ export function useInfiniteFeed<T extends { id: string }>(endpoint: string, para
     [endpoint, scope, channelId, pageSize, language, category, search],
   );
 
+  // Strict Mode can replay the mount effect. Keep the seed valid for that
+  // query until a different query or an explicit retry actually replaces it.
+  const seededQuery = useRef(seed ? fetchPosts : null);
   useEffect(() => {
     if (disabled) return;
-    // First run with server-provided data already in state: don't refetch.
-    if (skipInitialFetch.current) {
-      skipInitialFetch.current = false;
-      return;
-    }
+    if (seededQuery.current === fetchPosts && retryKey === 0) return;
+    seededQuery.current = null;
     let mounted = true;
     queryGenerationRef.current += 1;
 

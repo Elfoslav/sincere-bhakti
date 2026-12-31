@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { setRequestLocale, getTranslations } from "next-intl/server";
+import { initialArticles } from "@/lib/services/public-articles";
+import { LATEST_BLOG_POSTS_LIMIT } from "@/lib/blog";
 import HomeHero from "@/components/HomeHero";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
@@ -37,11 +39,12 @@ export default async function Home({ params }: Props) {
   const ip = getClientIp(await headers());
   if (!await checkRateLimit(RATE_LIMIT_PREFIX.readPosts, ip, RATE_LIMITS.readPosts.limit, RATE_LIMITS.readPosts.windowMs)) notFound();
 
+  const articles = await initialArticles(locale, {}, LATEST_BLOG_POSTS_LIMIT);
   return (
     <div>
       <HomeHero />
       <div className="site-container">
-        <HomepageBlogSection />
+        <HomepageBlogSection initialData={articles} />
         <section className="home-values" aria-label={t("metaTitle")}>
           {(["Bhakti", "Media", "Sanga"] as const).map((feature) => (
             <div key={feature}>

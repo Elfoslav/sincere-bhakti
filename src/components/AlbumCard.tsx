@@ -32,7 +32,7 @@ export default function AlbumCard({
   return (
     <Card variant="editorial" className="py-7">
       <div className="flex items-start justify-between gap-3">
-        <Link href={getAlbumUrl(album.shortId, album.slug)} className="min-w-0 flex-1 text-deep hover:text-gold transition-colors">
+        <Link prefetch={false} href={getAlbumUrl(album.shortId, album.slug)} className="min-w-0 flex-1 text-deep hover:text-gold transition-colors">
           <h3 className="font-heading text-xl leading-tight line-clamp-2 sm:text-[22px]">
             {album.title}
           </h3>
@@ -76,7 +76,7 @@ export default function AlbumCard({
           )}
         </div>
         {cover && !isCoverVideo && (
-          <Link
+          <Link prefetch={false}
             href={getAlbumUrl(album.shortId, album.slug)}
             className="relative block h-20 w-28 shrink-0 overflow-hidden rounded-lg bg-deep/5"
             aria-label={t("openAlbum")}

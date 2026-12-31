@@ -1,3 +1,4 @@
+import { expirePublicQueries } from "@/lib/public-cache";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { RATE_LIMITS, RATE_LIMIT_PREFIX } from "@/lib/rate-limit";
@@ -111,6 +112,7 @@ export async function POST(
       };
     });
 
+    expirePublicQueries();
     return NextResponse.json(updated, { status: HTTP_CREATED });
   } catch (error) {
     if (error instanceof NameTakenError) {
@@ -171,6 +173,7 @@ export async function DELETE(
       await tx.channelTranslation.deleteMany({ where: { channelId, language } });
     });
 
+    expirePublicQueries();
     return NextResponse.json({ success: true });
   } catch (error) {
     if (error instanceof Error && error.message === "cannot_remove_last_translation") {

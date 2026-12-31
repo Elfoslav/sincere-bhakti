@@ -133,6 +133,7 @@ describe("useInfiniteFeed", () => {
         language: "en",
         initialData: { posts: [item("seed")], hasMore: false },
       }),
+      { reactStrictMode: true },
     );
 
     await act(async () => {

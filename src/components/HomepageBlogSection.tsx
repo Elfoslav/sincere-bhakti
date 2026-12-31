@@ -8,13 +8,16 @@ import BlogCard from "@/components/BlogCard";
 import { PostCardSkeleton } from "@/components/ui/skeleton";
 import { useInfiniteBlogPosts } from "@/lib/hooks/useInfiniteBlogPosts";
 import { LATEST_BLOG_POSTS_LIMIT } from "@/lib/blog";
+import type { FeedParams } from "@/lib/hooks/useInfiniteFeed";
+import type { BlogPost } from "@/types/blog";
 
-export default function HomepageBlogSection() {
+export default function HomepageBlogSection({ initialData }: Pick<FeedParams<BlogPost>, "initialData">) {
   const locale = useLocale();
   const t = useTranslations("HomePage");
   const { posts, loading, error, retry } = useInfiniteBlogPosts({
     scope: "public",
     language: locale,
+    initialData,
     pageSize: LATEST_BLOG_POSTS_LIMIT,
   });
 

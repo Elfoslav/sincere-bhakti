@@ -103,10 +103,13 @@ test("homepage renders without overflow and respects reduced motion", async ({ p
   await mkdir("output/design", { recursive: true });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1122, height: 1402 });
-  const articlesResponse = page.waitForResponse(response => response.url().includes("/api/blog-posts?") && response.status() === 200);
+  const requests: string[] = [];
+  page.on("request", request => {
+    if (request.url().includes("/api/blog-posts?")) requests.push(request.url());
+  });
   await gotoReady(page, "/en");
-  const articles = await (await articlesResponse).json();
-  if (articles.posts?.length) await expect(page.locator("#home-blog-heading")).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('.article-feed-list[aria-busy="true"]')).toHaveCount(0);
+  expect(requests).toEqual([]);
   await page.locator(".home-hero-media img").evaluate((img: HTMLImageElement) => img.decode());
   await page.evaluate(() => document.fonts.ready.then(() => true));
   await page.screenshot({ path: "output/design/home-concept-size.png", fullPage: true });
@@ -144,8 +147,9 @@ test("coverless articles use compact editorial rows", async ({ page }) => {
   }));
   await page.route("**/api/blog-posts?**", route => route.fulfill({ json: { posts: articles, hasMore: false } }));
   await page.setViewportSize({ width: 1440, height: 900 });
-  await gotoReady(page, "/en");
-  const grid = page.locator(".article-feed-list");
+  await gotoReady(page, "/en/blog?q=reflection");
+  const grid = page.locator(".article-feed-container");
+  await expect(grid.getByRole("heading", { name: articles[0].title })).toBeVisible({ timeout: 30000 });
   await expect(grid.locator(".article-row")).toHaveCount(articles.length);
   await expect(grid.locator('.article-row[data-has-cover="false"]')).toHaveCount(articles.length);
   await expect(grid.locator(".media-zoom")).toHaveCount(0);
@@ -158,8 +162,8 @@ test("coverless articles use compact editorial rows", async ({ page }) => {
     expect(row.height).toBeLessThan(320);
     if (index) expect(row.y).toBeGreaterThanOrEqual(rows[index - 1].y + rows[index - 1].height);
   }
-  await grid.screenshot({ path: "output/design/coverless-articles-desktop.png" });
+  await grid.screenshot({ caret: "initial", path: "output/design/coverless-articles-desktop.png" });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await grid.screenshot({ path: "output/design/coverless-articles-mobile.png" });
+  await grid.screenshot({ caret: "initial", path: "output/design/coverless-articles-mobile.png" });
 });

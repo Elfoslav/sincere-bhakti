@@ -1,3 +1,4 @@
+import { expirePublicQueries } from "@/lib/public-cache";
 import { NextRequest, NextResponse } from "next/server";
 import { searchCategories, getFeedCategories, resolveCategoryIds } from "@/lib/services/category";
 import { categorySearchSchema, createCategorySchema } from "@/lib/validation";
@@ -59,6 +60,7 @@ export async function POST(request: NextRequest) {
       where: { id },
       select: { id: true, name: true, slug: true, language: true },
     });
+    expirePublicQueries();
     return NextResponse.json(category, { status: HTTP_CREATED });
   } catch (error) {
     return serverError("POST /api/categories", error, "failed_to_create_category");

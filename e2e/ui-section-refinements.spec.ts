@@ -2,28 +2,23 @@ import { test, expect } from "@playwright/test";
 import en from "../messages/en.json";
 
 for (const width of [1440, 390, 320]) {
-  test(`homepage keeps its hero and reserves the article section at ${width}px`, async ({ page }) => {
+  test(`homepage keeps its hero and renders the article section without a client fetch at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
-    let release!: () => void;
-    const pending = new Promise<void>(resolve => { release = resolve; });
-    await page.route("**/api/blog-posts?**", async route => {
-      await pending;
-      await route.fulfill({ json: { posts: [], hasMore: false } });
+    const requests: string[] = [];
+    page.on("request", req => {
+      if (req.url().includes("/api/blog-posts?")) requests.push(req.url());
     });
     await page.goto("/en");
     await expect(page.getByRole("heading", { level: 1, name: en.HomePage.logoAlt })).toBeVisible();
     const loading = page.getByRole("status").filter({ hasText: en.HomePage.loadingArticles });
-    await expect(loading).toHaveCount(1);
-    await expect(page.locator('.article-feed-list[aria-busy="true"] .article-row')).toHaveCount(3);
     const hero = page.locator(".home-hero");
     await expect(hero.getByRole("link", { name: en.HomePage.ctaPosts })).toBeVisible();
     await expect(hero.getByRole("link", { name: en.HomePage.ctaJoin })).toBeVisible();
     const overlay = await page.locator(".home-hero-media").evaluate(el => getComputedStyle(el, "::after").backgroundImage);
     expect(overlay).toContain("linear-gradient");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    release();
     await expect(loading).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: en.HomePage.blogLatestTitle })).toHaveCount(0);
+    expect(requests).toEqual([]);
   });
 }
 

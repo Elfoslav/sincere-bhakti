@@ -10,6 +10,7 @@ export interface BlogPost {
   excerpt: string | null;
   content: string | null;
   contentHtml: string | null;
+  readingMinutes?: number | null;
   coverUrl: string | null;
   isPublic: boolean;
   language: string;

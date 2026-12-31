@@ -1,3 +1,4 @@
+import { expirePublicQueries } from "@/lib/public-cache";
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
@@ -133,6 +134,7 @@ export async function POST(request: NextRequest) {
       return createdUser;
     });
 
+    expirePublicQueries();
     // Send verification email outside the transaction — a transient SES failure
     // should not roll back the user account.
     try {

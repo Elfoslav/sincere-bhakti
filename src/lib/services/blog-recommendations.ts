@@ -1,4 +1,5 @@
-import { getBlogPosts, type BlogPostResponse } from "@/lib/services/blog";
+import type { BlogPostResponse } from "@/lib/services/blog";
+import { recommendedArticles } from "@/lib/services/public-articles";
 import { LATEST_BLOG_POSTS_LIMIT } from "@/lib/blog";
 import type { BlogRecommendations } from "@/types/blog";
 
@@ -6,18 +7,11 @@ import type { BlogRecommendations } from "@/types/blog";
 export async function getBlogRecommendations(
   post: Pick<BlogPostResponse, "id" | "channel">,
   language: string,
-): Promise<BlogRecommendations<BlogPostResponse>> {
-  const shared = {
-    scope: "public" as const,
-    language,
-    requestLanguage: language,
-    excludePostId: post.id,
-    limit: LATEST_BLOG_POSTS_LIMIT,
-    includeContentHtml: false,
-  };
+): Promise<BlogRecommendations> {
+  const shared = { excludePostId: post.id };
   const [channel, others] = await Promise.allSettled([
-    getBlogPosts({ ...shared, channelId: post.channel.id }),
-    getBlogPosts({ ...shared, excludeChannelId: post.channel.id }),
+    recommendedArticles(language, LATEST_BLOG_POSTS_LIMIT, { ...shared, channelId: post.channel.id }),
+    recommendedArticles(language, LATEST_BLOG_POSTS_LIMIT, { ...shared, excludeChannelId: post.channel.id }),
   ]);
   return {
     channelPosts: channel.status === "fulfilled" ? channel.value.posts : [],

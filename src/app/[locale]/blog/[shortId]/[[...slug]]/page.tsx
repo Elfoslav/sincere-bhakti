@@ -22,7 +22,7 @@ import {
 } from "@/lib/seo";
 import { extractPlainText, previewRichText } from "@/lib/rich-text";
 import { resolveArticleHtml } from "@/lib/rich-text-html";
-import type { BlogPost, BlogRecommendations } from "@/types/blog";
+import type { BlogPost } from "@/types/blog";
 
 type Params = { locale: string; shortId: string; slug?: string[] };
 
@@ -128,11 +128,10 @@ export default async function BlogDetailPage({
     getBlogRecommendations(post, locale),
     getPublicBlogTranslations(post.translationGroupId),
   ]);
-  const serializedRecommendations = JSON.parse(JSON.stringify(recommendations)) as BlogRecommendations;
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={createJsonLdScript(jsonLd)} />
-      <BlogDetailClient post={serializable} contentHtml={contentHtml} recommendations={serializedRecommendations} translations={translations} />
+      <BlogDetailClient post={serializable} contentHtml={contentHtml} recommendations={recommendations} translations={translations} />
     </>
   );
 }

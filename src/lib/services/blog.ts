@@ -1,3 +1,5 @@
+import { expirePublicQueries } from "@/lib/public-cache";
+import { blogSummary } from "@/lib/blog-summary";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { isPrismaUniqueConstraintOn } from "@/lib/prisma-errors";
@@ -42,6 +44,7 @@ export interface BlogPostResponse {
   excerpt: string | null;
   content: string | null;
   contentHtml: string | null;
+  readingMinutes?: number | null;
   coverUrl: string | null;
   isPublic: boolean;
   language: string;
@@ -67,8 +70,6 @@ export interface GetBlogPostsParams {
   q?: string;
   excludePostId?: string;
   excludeChannelId?: string;
-  /** Compact recommendations do not need article bodies. */
-  includeContentHtml?: boolean;
 }
 
 export interface GetBlogPostsResult {
@@ -116,12 +117,23 @@ const blogPostInclude = {
   categories: { include: { category: { select: { id: true, name: true, slug: true, language: true } } } },
 };
 
-export const blogPostResponseQuery = {
+const blogPostResponseQuery = {
   include: blogPostInclude,
-  omit: { imageUrls: true },
+  omit: { imageUrls: true, previewText: true },
 } as const;
 
-export function toBlogPostResponse<
+// Shared by blog listings and article previews embedded in timeline posts.
+export const blogCardQuery = {
+  select: {
+    id: true, shortId: true, slug: true, title: true, excerpt: true,
+    previewText: true, readingMinutes: true, coverUrl: true, isPublic: true,
+    language: true, machineTranslatedFrom: true, publishedAt: true,
+    createdAt: true, updatedAt: true, channelId: true,
+    ...blogPostInclude,
+  },
+} as const;
+
+function toBlogPostResponse<
   Raw extends {
     channel: { id: string; avatarUrl: string | null; ownerId: string; translations?: TranslationInfo[] };
     categories?: { category: { id: string; name: string; slug: string; language: string } }[];
@@ -133,10 +145,8 @@ export function toBlogPostResponse<
   const t = raw.channel.translations
     ? resolveTranslation(raw.channel.translations, language)
     : null;
-  // Re-sanitize stored HTML on read (idempotent): rows that bypassed the
-  // writer must never become stored XSS in feed cards — BlogExcerpt renders
-  // contentHtml via dangerouslySetInnerHTML and can't sanitize client-side
-  // (sanitize-html is Node-only, never bundled for the browser).
+  // Detail responses can include HTML from legacy rows that bypassed the
+  // writer. Re-sanitize before sending it to the browser.
   const storedHtml = (raw as { contentHtml?: unknown }).contentHtml;
   return {
     ...raw,
@@ -160,7 +170,7 @@ export async function getBlogPosts(
   params: GetBlogPostsParams,
   currentUserId?: string,
 ): Promise<GetBlogPostsResult> {
-  const { scope, cursor, limit = 10, channelId, language, requestLanguage, category, q, excludePostId, excludeChannelId, includeContentHtml = true } = params;
+  const { scope, cursor, limit = 10, channelId, language, requestLanguage, category, q, excludePostId, excludeChannelId } = params;
   const now = new Date();
 
   const where: Prisma.BlogPostWhereInput = {};
@@ -191,33 +201,12 @@ export async function getBlogPosts(
     ]),
   );
 
-  // List views (feed, channel lists, link pickers) never need the raw JSON
-  // body: project it away so a page of cards doesn't haul up to ~60 KB of
-  // markup per row. The rendered HTML stays — cards show formatted excerpts.
-  // Single-entity lookups below keep the full include.
   const posts = await prisma.blogPost.findMany({
     take: limit + 1,
     ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
     where,
     orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
-    select: {
-      id: true,
-      shortId: true,
-      slug: true,
-      title: true,
-      excerpt: true,
-      contentHtml: includeContentHtml,
-      coverUrl: true,
-      isPublic: true,
-      language: true,
-      machineTranslatedFrom: true,
-      publishedAt: true,
-      createdAt: true,
-      updatedAt: true,
-      channelId: true,
-      channel: blogPostInclude.channel,
-      categories: { select: { category: { select: { id: true, name: true, slug: true, language: true } } } },
-    },
+    ...blogCardQuery,
   });
 
   const hasMore = posts.length > limit;
@@ -225,9 +214,16 @@ export async function getBlogPosts(
 
   const resolvedLanguage = requestLanguage ?? "en";
   return {
-    posts: posts.map((p) => toBlogPostResponse({ ...p, content: null, contentHtml: includeContentHtml ? p.contentHtml ?? null : null }, resolvedLanguage)),
+    posts: posts.map((p) => toBlogCardResponse(p, resolvedLanguage)),
     hasMore,
   };
+}
+
+export function toBlogCardResponse(post: Prisma.BlogPostGetPayload<typeof blogCardQuery>, language: string) {
+  const { previewText, ...card } = post;
+  return toBlogPostResponse({
+    ...card, excerpt: post.excerpt || previewText || null, content: null, contentHtml: null,
+  }, language);
 }
 
 export async function getBlogPostById(id: string, language?: string): Promise<BlogPostResponse | null> {
@@ -388,8 +384,7 @@ export async function createBlogPost(
             // the title so the URL stays useful.
             slug: deriveBlogSlug(slug) ?? deriveBlogSlug(title) ?? null,
             title: title.trim(),
-            // No summary is a valid state: cards fall back to the formatted
-            // body (or a plain preview for legacy rows).
+            ...blogSummary(trimmedContent, articleBody.contentHtml),
             excerpt: trimmedExcerpt,
             content: trimmedContent,
             coverUrl: coverUrl?.trim() || null,
@@ -415,6 +410,7 @@ export async function createBlogPost(
     }
   }
 
+  expirePublicQueries();
   return toBlogPostResponse(rawPost, requestLanguage ?? "en") as BlogPostResponse;
 }
 
@@ -462,6 +458,7 @@ export async function createBlogTranslation(id: string, userId: string, language
             excerpt: source.excerpt,
             content: source.content,
             contentHtml: source.contentHtml,
+            ...blogSummary(source.content, source.contentHtml),
             coverUrl: source.coverUrl,
             isPublic: false,
           },
@@ -537,6 +534,7 @@ export async function deleteBlogPost(
   });
   if (count === 0) await rejectStaleArticle(prisma, ownershipFilter);
 
+  expirePublicQueries();
   // Remove timeline promo posts: without their article they'd remain as empty
   // feed posts (SetNull only unlinks them).
   await prisma.post.deleteMany({
@@ -610,6 +608,7 @@ export async function updateBlogPost(
     | string
     | null
     | undefined;
+  if (articleBody) Object.assign(postData, blogSummary(nextContent, articleBody.contentHtml));
   if (!nextExcerpt && !nextContent) {
     throw new ValidationError("blog_must_have_content_or_excerpt");
   }
@@ -650,6 +649,7 @@ export async function updateBlogPost(
     return tx.blogPost.findUniqueOrThrow({ where: { id }, ...blogPostResponseQuery });
   });
 
+  expirePublicQueries();
   const removed = articleBody?.removed ?? [];
   if (data.coverUrl !== undefined && existing.coverUrl &&
     canonicalizeUrl(existing.coverUrl) !== canonicalizeUrl(data.coverUrl ?? "")) {

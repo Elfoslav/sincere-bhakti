@@ -36,21 +36,6 @@ vi.mock("next-intl/server", () => ({
   getTranslations: vi.fn(async () => mockT),
 }));
 
-function MockImageResponse(
-  _jsx: any,
-  init: { width: number; height: number; headers?: Record<string, string> },
-): Response {
-  const headers = new Headers({ "Content-Type": "image/png" });
-  if (init.headers) {
-    for (const [k, v] of Object.entries(init.headers)) {
-      headers.set(k, v);
-    }
-  }
-  return new Response("<svg/>", { headers });
-}
-const ImageResponse = vi.fn(MockImageResponse);
-vi.mock("next/og", () => ({ ImageResponse }));
-
 vi.spyOn(console, "error").mockImplementation(() => {});
 
 import sharp from "sharp";
@@ -297,7 +282,7 @@ async function expectPngResponse(response: Response) {
   expect(response).toBeInstanceOf(Response);
   expect(response.headers.get("Content-Type")).toBe("image/png");
   const arrayBuffer = await response.arrayBuffer();
-  expect(arrayBuffer.byteLength).toBeGreaterThan(0);
+  expect(await sharp(arrayBuffer).metadata()).toMatchObject({ format: "png", width: 1200, height: 630 });
   expect(arrayBuffer.byteLength).toBeLessThan(600 * 1024);
 }
 

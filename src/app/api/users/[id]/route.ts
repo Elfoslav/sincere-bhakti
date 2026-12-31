@@ -1,3 +1,4 @@
+import { expirePublicQueries } from "@/lib/public-cache";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
@@ -241,6 +242,7 @@ export async function PATCH(
       return { ...user, personalChannel: updatedPersonalChannel };
     });
 
+    expirePublicQueries();
     return NextResponse.json(updated);
   } catch (error) {
     if (error instanceof NameTakenError) {

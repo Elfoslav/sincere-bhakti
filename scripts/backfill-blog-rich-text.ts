@@ -10,6 +10,7 @@
  * script is safe to re-run. Run it against production after deploy.
  */
 import "dotenv/config";
+import { blogSummary } from "../src/lib/blog-summary";
 import { prisma } from "../src/lib/prisma";
 import { convertLegacyArticle } from "../src/lib/rich-text-html";
 
@@ -50,7 +51,7 @@ async function main(): Promise<void> {
     if (!converted) continue;
     await prisma.blogPost.update({
       where: { id: c.id },
-      data: { content: converted.content, contentHtml: converted.contentHtml },
+      data: { ...blogSummary(converted.content, converted.contentHtml), content: converted.content, contentHtml: converted.contentHtml },
     });
     console.log(`  converted ${c.id} "${c.title}"`);
   }

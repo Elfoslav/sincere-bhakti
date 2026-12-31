@@ -59,6 +59,20 @@ test("author publishes a formatted article with a timeline promo", async ({ page
       return Boolean(article);
     }).toBe(true);
 
+    const requests: string[] = [];
+    page.on("request", request => {
+      if (request.url().includes("/api/blog-posts?")) requests.push(request.url());
+    });
+    const home = await page.goto("/en");
+    expect(await home?.text()).toContain(title);
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(page.getByText(excerpt)).toBeVisible();
+    expect(requests).toEqual([]);
+    const feed = await page.request.get("/api/blog-posts?scope=public&language=en");
+    expect((await feed.json()).posts).toContainEqual(expect.objectContaining({
+      title, excerpt, readingMinutes: 1, content: null, contentHtml: null,
+    }));
+
     // ...with a promoting post in the timeline...
     await page.goto("/posts");
     await expect(page.getByText(title).first()).toBeVisible();

@@ -4,6 +4,7 @@ import type { NextConfig } from "next";
 
 const withNextIntl = createNextIntlPlugin();
 
+const publishArtifacts = Boolean(process.env.CI || process.env.VERCEL);
 const isDev = process.env.NODE_ENV === "development";
 
 // `'unsafe-eval'` is only needed by React Fast Refresh / HMR in development.
@@ -47,6 +48,8 @@ const allowedDevOrigins = (process.env.ALLOWED_DEV_ORIGINS ?? "")
   .filter(Boolean);
 
 const nextConfig: NextConfig = {
+  // Load the renderer’s font and Wasm through native Node file URLs in dev.
+  serverExternalPackages: isDev ? ["resvg-og"] : [],
   experimental: {
     // Restored build caches served pre-redesign CSS with current HTML on Vercel.
     // Compile production assets fresh until Turbopack cache invalidation is reliable.
@@ -89,6 +92,13 @@ export default withSentryConfig(withNextIntl(nextConfig), {
 
   project: "sincere-bhakti",
 
+  // Local verification builds must not publish artifacts or create releases.
+  sourcemaps: { disable: !publishArtifacts },
+  release: {
+    create: publishArtifacts,
+    finalize: publishArtifacts,
+  },
+
   // Only print logs for uploading source maps in CI
   silent: !process.env.CI,
 
@@ -96,7 +106,7 @@ export default withSentryConfig(withNextIntl(nextConfig), {
   // https://docs.sentry.io/platforms/javascript/guides/nextjs/manual-setup/
 
   // Upload a larger set of source maps for prettier stack traces (increases build time)
-  widenClientFileUpload: true,
+  widenClientFileUpload: process.env.VERCEL_ENV === "production",
 
   // Route browser requests to Sentry through a Next.js rewrite to circumvent ad-blockers.
   // Not used — CSP already allows direct connections to Sentry ingest endpoint.

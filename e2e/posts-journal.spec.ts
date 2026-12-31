@@ -138,6 +138,10 @@ test.describe("mobile gallery swipes", () => {
     const url = page.url();
     const client = await page.context().newCDPSession(page);
     async function swipe(direction: "left" | "right" | "down") {
+      // Measure the newly mounted photo after decoding and the slide transition.
+      await photo.evaluate((image: HTMLImageElement) => image.decode());
+      await dialog.locator("[data-status]").evaluate(frame =>
+        Promise.all(frame.getAnimations().map(animation => animation.finished)).then(() => undefined));
       const bounds = (await photo.boundingBox())!;
       const y = bounds.y + bounds.height / 2;
       const startX = bounds.x + bounds.width * (direction === "left" ? 0.75 : 0.25);

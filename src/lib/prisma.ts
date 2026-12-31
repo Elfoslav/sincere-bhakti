@@ -10,6 +10,8 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   max: process.env.NODE_ENV === "production" ? 3 : 10,
   idleTimeoutMillis: 30_000,
+  // Idle sockets must not hold one-off build and backfill processes open.
+  allowExitOnIdle: true,
 });
 const adapter = new PrismaPg(pool);
 

@@ -1,3 +1,4 @@
+import { publicQuery } from "@/lib/public-cache";
 import { prisma } from "@/lib/prisma";
 import { deriveCategorySlug, normalizeCategoryName, type FeedCategorySource } from "@/lib/validation";
 import { publicVisibilityFilter } from "@/lib/services/feed-scope";
@@ -63,7 +64,7 @@ export interface FeedCategoriesParams {
  * the relation count keeps empty categories out of the chip row, so a chip
  * never leads to an empty page.
  */
-export async function getFeedCategories(params: FeedCategoriesParams): Promise<CategoryRef[]> {
+export const getFeedCategories = publicQuery("categories", async (params: FeedCategoriesParams): Promise<CategoryRef[]> => {
   const { usedBy, limit, language } = params;
   const visible = publicVisibilityFilter(new Date());
   return prisma.category.findMany({
@@ -80,7 +81,7 @@ export async function getFeedCategories(params: FeedCategoriesParams): Promise<C
     take: limit,
     select: { id: true, name: true, slug: true, language: true },
   });
-}
+});
 
 /**
  * Look up one category by its URL slug within a language. The slug is

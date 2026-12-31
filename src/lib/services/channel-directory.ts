@@ -1,3 +1,4 @@
+import { publicQuery } from "@/lib/public-cache";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { normalizeName } from "@/lib/validation";
@@ -8,9 +9,18 @@ import type { ChannelDirectoryItem, ChannelDirectorySort } from "@/types/channel
 import { CHANNEL_DIRECTORY_PAGE_SIZE } from "@/lib/channel-directory";
 
 /** A stable, language-aware directory; summaries and activity only use publicly visible posts. */
-export async function getChannelDirectory({ language, query, cursor, sort = "newest" }: {
+type DirectoryParams = {
   language: string; query?: string; cursor?: string | null; sort?: ChannelDirectorySort;
-}): Promise<{ items: ChannelDirectoryItem[]; nextCursor: string | null }> {
+};
+
+const firstPage = publicQuery("directory", loadDirectory);
+
+export function getChannelDirectory(params: DirectoryParams) {
+  if (params.query || params.cursor) return loadDirectory(params);
+  return firstPage({ language: params.language, sort: params.sort });
+}
+
+async function loadDirectory({ language, query, cursor, sort = "newest" }: DirectoryParams): Promise<{ items: ChannelDirectoryItem[]; nextCursor: string | null }> {
   const normalizedQuery = query ? normalizeName(query) : "";
   const publicPosts = { ...publicVisibilityFilter(new Date()), language };
   let orderedIds: string[] | undefined;

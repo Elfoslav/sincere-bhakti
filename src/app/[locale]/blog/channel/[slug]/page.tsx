@@ -2,11 +2,9 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { getBlogPosts } from "@/lib/services/blog";
+import { initialArticles } from "@/lib/services/public-articles";
 import { getCachedChannelBySlug, resolveSlugRedirect } from "@/lib/services/channel";
 import { checkRateLimit, getClientIp, RATE_LIMITS, RATE_LIMIT_PREFIX } from "@/lib/rate-limit";
-import { FEED_DEFAULT_LIMIT } from "@/lib/validation";
-import type { BlogPost } from "@/types/blog";
 import BlogPageClient from "../../blog-page-client";
 import { DEFAULT_OG_IMAGE, getLocalizedUrl } from "@/lib/seo";
 
@@ -66,19 +64,7 @@ export default async function BlogChannelPage({ params }: Props) {
     redirect(`/${locale}/blog/channel/${channel.slug}`);
   }
 
-  let initialPublic: { posts: BlogPost[]; hasMore: boolean } | undefined;
-  try {
-    const result = await getBlogPosts({
-      scope: "public",
-      language: locale,
-      requestLanguage: locale,
-      limit: FEED_DEFAULT_LIMIT,
-      channelId: channel.id,
-    });
-    initialPublic = JSON.parse(JSON.stringify(result)) as { posts: BlogPost[]; hasMore: boolean };
-  } catch {
-    initialPublic = undefined;
-  }
+  const initialPublic = await initialArticles(locale, { channelId: channel.id });
 
   return <BlogPageClient initialPublic={initialPublic} channelId={channel.id} channelName={channel.name} />;
 }

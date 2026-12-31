@@ -159,6 +159,8 @@ model BlogPost {
   // (computed client-side on save, re-sanitized server-side). Null for
   // legacy plain-text articles, which render as escaped paragraphs.
   contentHtml        String?
+  previewText        String?
+  readingMinutes     Int?
   coverUrl           String?
   // Maintained by a PostgreSQL trigger from the cover and rich-text body.
   imageUrls          String[]           @default([])
